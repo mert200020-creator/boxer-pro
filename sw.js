@@ -1,11 +1,13 @@
 // BOXER PRO service worker — kurulabilirlik + hızlı yeniden yükleme
-const CACHE = 'boxerpro-v5';
+const CACHE = 'boxerpro-v7';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './icon-192.png?v=3', './icon-512.png?v=3', './apple-touch-icon.png?v=3',
   './card-gloves.jpg', './card-ring.jpg', './card-champion.jpg',
   './banner-train.jpg', './banner-tech.jpg', './banner-prog.jpg',
-  './level-beginner.jpg?v=3', './level-intermediate.jpg?v=3', './level-advanced.jpg?v=3', './level-mix.jpg?v=3'
+  './level-beginner.jpg?v=3', './level-intermediate.jpg?v=3', './level-advanced.jpg?v=3', './level-mix.jpg?v=3',
+  './quick-15.jpg', './quick-30.jpg', './quick-45.jpg', './quick-60.jpg',
+  './lottie-burpee.json'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(() => {})).then(() => self.skipWaiting()));
