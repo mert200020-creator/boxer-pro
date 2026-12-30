@@ -1,5 +1,5 @@
 // BOXER PRO service worker — kurulabilirlik + hızlı yeniden yükleme
-const CACHE = 'boxerpro-v7';
+const CACHE = 'boxerpro-v13';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './icon-192.png?v=3', './icon-512.png?v=3', './apple-touch-icon.png?v=3',
@@ -18,6 +18,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  // Videolar önbelleğe alınmaz: iOS Safari parça parça (Range) istek yapar, önbellek videoyu bozabilir
+  if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(req.url) || req.url.indexOf('/videos/') !== -1 || req.headers.has('range')) return;
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).catch(() => caches.match('./index.html')));
     return;

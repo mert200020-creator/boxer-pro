@@ -1034,7 +1034,23 @@ function runningCalories(km, minutes, weight) {
 const JOURNAL_KEY = "boxerpro_journal_v1";
 function loadJournal() {
   if (typeof window === "undefined") return [];
-  try { return JSON.parse(window.localStorage.getItem(JOURNAL_KEY) || "[]"); } catch { return []; }
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(JOURNAL_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    // Bozuk/eski kayıtlar uygulamayı çökertmesin: nesne olmayanları at, alanları normalize et
+    return raw.filter(e => e && typeof e === "object").map(e => ({
+      ...e,
+      date: typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(e.date) ? e.date.slice(0, 10) : todayStr(),
+      kind: e.kind || "manual",
+      title: typeof e.title === "string" ? e.title : "",
+      note: typeof e.note === "string" ? e.note : "",
+      points: Number(e.points) || 0,
+      calories: Number(e.calories) || 0,
+      distanceKm: Number(e.distanceKm) || 0,
+      durationMin: Number(e.durationMin) || 0,
+      cats: Array.isArray(e.cats) ? e.cats : [],
+    }));
+  } catch { return []; }
 }
 function saveJournal(entries) {
   try { window.localStorage.setItem(JOURNAL_KEY, JSON.stringify(entries)); } catch {}
@@ -1970,7 +1986,29 @@ function saveMoveVideo(name, url) {
 function getMoveVideo(ex) {
   if (!ex) return null;
   const custom = loadMoveVideos();
-  return custom[ex.name] || custom[ex.nameEn] || ex.video || null;
+  return custom[ex.name] || custom[ex.nameEn] || MOVE_VIDEO_LINKS[ex.name] || techniqueVideoFor(ex) || ex.video || null;
+}
+// ─── Kendi videoların (YouTube) ───────────────────────────────────────────────
+// 1) TECH_VIDEO_LINKS: tek bir tekniği anlatan video, o tekniği içeren TÜM tek-teknikli hareketlerde çıkar
+//    (ör. "jab" videosu → "Sol direk (jab) tekrarı", "Jab — mesafe ölçme", "Tek jab — nokta atışı"...).
+// 2) MOVE_VIDEO_LINKS: belirli bir hareket adına özel video (tam adı yaz, bu liste önceliklidir).
+// Linkleri tırnak içine yapıştır (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...).
+const TECH_VIDEO_LINKS = {
+  jab: "videos/jab.mp4", cross: "", hookL: "", hookR: "", upL: "", upR: "",
+  slip: "", roll: "", duck: "", lean: "", parry: "", block: "",
+  step: "", bounce: "",
+  pushup: "", plank: "", squat: "", climber: "", knees: "", rope: "",
+};
+const MOVE_VIDEO_LINKS = {
+  // "1-2 temel (jab-cross)": "https://youtube.com/shorts/XXXXXXXXXXX",
+};
+function techniqueVideoFor(ex) {
+  try {
+    const tok = taTokens(ex.name);
+    if (!tok) return null;
+    const key = tok.ex ? tok.ex : (tok.seq && tok.seq.length === 1 ? tok.seq[0] : null);
+    return (key && TECH_VIDEO_LINKS[key]) || null;
+  } catch { return null; }
 }
 // Video URL'sini gömülebilir biçime çevir. { type: "youtube"|"file"|"link", src }
 function parseVideoUrl(url) {
@@ -1994,6 +2032,49 @@ function moveVideoUrl(ex, lang) {
 }
 
 // Gömülü video oynatıcı + (isteğe bağlı) uygulama içi video ekleme/değiştirme
+// ─── "Nasıl yapılır?" — hareketin videosunu uygulamanın içinde oynatır ──────────
+function HowToButton({ move, lang, style, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(true); }} style={{ background: "transparent", cursor: "pointer", fontFamily: "inherit", ...(style || {}) }}>{children}</button>
+      {open && <HowToModal move={move} lang={lang} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+function HowToModal({ move, lang, onClose }) {
+  const en = lang === "en";
+  const vid = getMoveVideo(move);
+  const parsed = parseVideoUrl(vid);
+  const playable = parsed && parsed.type !== "link";
+  const ui = (
+    <div onClick={(e) => { e.stopPropagation(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,0.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#141416", border: "1px solid #ffffff1a", borderRadius: 18, padding: "18px 16px 16px", maxWidth: 400, width: "100%", maxHeight: "92%", overflowY: "auto", boxShadow: "0 10px 40px rgba(0,0,0,0.6)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12 }}>
+          <div style={{ color: "#fff", fontSize: 18, fontWeight: 900, lineHeight: 1.2 }}>{move && move.name}</div>
+          <button onClick={onClose} style={{ flexShrink: 0, background: "#ffffff10", border: "none", color: "#aaa", borderRadius: 9, width: 32, height: 32, fontSize: 16, cursor: "pointer", lineHeight: 1 }}>✕</button>
+        </div>
+        {playable ? (
+          <div style={{ position: "relative", width: "100%", paddingTop: "125%", borderRadius: 12, overflow: "hidden", background: "#000" }}>
+            {parsed.type === "youtube" ? (
+              <iframe src={parsed.src + "&autoplay=1"} title="video" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none" }} />
+            ) : (
+              <video src={parsed.src} autoPlay loop muted controls playsInline style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", background: "#000" }} />
+            )}
+          </div>
+        ) : (
+          <div style={{ textAlign: "center", padding: "6px 0 4px" }}>
+            {hasTechAnim(move) && <TechAnim move={move} size={190} color="#FF3333" />}
+            <div style={{ color: "#bbb", fontSize: 13.5, lineHeight: 1.5, marginTop: 8 }}>{en ? "The video for this move is coming soon." : "Bu hareketin videosu yakında eklenecek."}</div>
+          </div>
+        )}
+        {move && move.desc && <div style={{ color: "#aaa", fontSize: 13.5, lineHeight: 1.55, marginTop: 12 }}>{move.desc}</div>}
+      </div>
+    </div>
+  );
+  return (typeof ReactDOM !== "undefined" && ReactDOM.createPortal && typeof document !== "undefined") ? ReactDOM.createPortal(ui, document.body) : ui;
+}
+
 function VideoBlock({ ex, lang, color, allowEdit }) {
   const c = color || RED;
   const [vid, setVid] = useState(() => getMoveVideo(ex));
@@ -2027,7 +2108,7 @@ function VideoBlock({ ex, lang, color, allowEdit }) {
               {parsed.type === "youtube" ? (
                 <iframe src={parsed.src} title="video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none" }} />
               ) : (
-                <video src={parsed.src} controls playsInline style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", background: "#000" }} />
+                <video src={parsed.src} autoPlay loop muted controls playsInline style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", background: "#000" }} />
               )}
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
@@ -2047,7 +2128,7 @@ function VideoBlock({ ex, lang, color, allowEdit }) {
       {allowEdit && (
         <button onClick={(e) => { e.stopPropagation(); addOrEdit(); }} style={{ display: "inline-flex", alignItems: "center", gap: 7, background: `${c}14`, border: `1px dashed ${c}77`, color: c, borderRadius: 10, padding: "9px 14px", fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}>➕ {lang === "en" ? "Add your video" : "Kendi videonu ekle"}</button>
       )}
-      <a href={moveVideoUrl(ex, lang)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#999", fontSize: 12.5, fontWeight: 700, textDecoration: "none", border: `1px solid ${LINE}`, borderRadius: 10, padding: "9px 14px" }}>🔍 {lang === "en" ? "Search on YouTube" : "YouTube'da ara"}</a>
+      <HowToButton move={ex} lang={lang} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#999", fontSize: 12.5, fontWeight: 700, textDecoration: "none", border: `1px solid ${LINE}`, borderRadius: 10, padding: "9px 14px" }}>📹 {lang === "en" ? "How to?" : "Nasıl yapılır?"}</HowToButton>
     </div>
   );
 }
@@ -2201,10 +2282,9 @@ function ExerciseRow({ ex, color, index, done, onToggleDone, lang, editMode, onR
           )}
         </div>
       )}
-      <a href={moveVideoUrl(ex, lang || "tr")} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-        style={{ display: "inline-block", marginTop: 8, color: color, fontSize: 11, fontWeight: 800, textDecoration: "none", border: `1px solid ${color}44`, borderRadius: 8, padding: "5px 11px" }}>
+      <HowToButton move={ex} lang={lang || "tr"} style={{ display: "inline-block", marginTop: 8, color: color, fontSize: 11, fontWeight: 800, textDecoration: "none", border: `1px solid ${color}44`, borderRadius: 8, padding: "5px 11px" }}>
         {(T[lang || "tr"]).watchVideo}
-      </a>
+      </HowToButton>
     </div>
   );
 }
@@ -2817,15 +2897,15 @@ function WorkoutPlayer({ program, accentColor, lang, roundSec, restSec, coachOn:
       </div>
 
       {(() => {
-        const hasLottie = step?.kind !== "rest" && !!findLottieForMove(step);
+        const hasLottie = step?.kind !== "rest" && (!!findLottieForMove(step) || hasTechAnim(step));
         return (
-      <div style={{ flex: "0 0 auto", height: hasLottie ? 240 : 168, padding: "10px 24px 6px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", overflow: "hidden" }}>
+      <div style={{ flex: "0 0 auto", height: hasLottie ? 278 : 168, padding: "10px 24px 6px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", overflow: "hidden" }}>
         {step?.kind === "rest" ? (
           <><div style={{ fontSize: 40, marginBottom: 8 }}>😮‍💨</div><div style={{ color: "#3b82f6", fontSize: 28, fontWeight: 900, marginBottom: 10 }}>{t.rest}</div><div style={{ color: "#8ab4f8", fontSize: 13.5, fontWeight: 600, fontStyle: "italic", marginBottom: 8, maxWidth: 320 }}>"{REST_QUOTES[lang][idx % REST_QUOTES[lang].length]}"</div>{step?.desc && <div onClick={() => setShowInfo(true)} style={{ color: "#999", fontSize: 14, lineHeight: 1.45, maxWidth: 340, width: "100%", cursor: "pointer", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{step.desc}</div>}</>
         ) : (
           <>
             {step?.setLabel && <div style={{ color: col, fontSize: 14, fontWeight: 800, marginBottom: 6, flexShrink: 0 }}>{step.setLabel}</div>}
-            {(() => { const lf = findLottieForMove(step); return lf ? <LottiePlayer src={lf} size={76} /> : null; })()}
+            {(() => { const lf = findLottieForMove(step); return lf ? <LottiePlayer src={lf} size={76} /> : (hasTechAnim(step) ? <TechAnim key={step.name} move={step} size={112} color={col} /> : null); })()}
             <div style={{ color: "#fff", fontSize: 25, fontWeight: 900, lineHeight: 1.18, marginBottom: 8, flexShrink: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", maxWidth: 360 }}>{step?.name}</div>
             {step?.desc && (
               <div onClick={() => setShowInfo(true)} style={{ cursor: "pointer", maxWidth: 340, width: "100%", flexShrink: 0 }}>
@@ -2833,7 +2913,7 @@ function WorkoutPlayer({ program, accentColor, lang, roundSec, restSec, coachOn:
                 <div style={{ color: col, fontSize: 11, fontWeight: 700, marginTop: 4, opacity: 0.85 }}>{lang === "en" ? "tap to read full ›" : "tam açıklama için dokun ›"}</div>
               </div>
             )}
-            <a href={moveVideoUrl(step, lang)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ display: "inline-block", marginTop: 10, flexShrink: 0, color: RED, fontSize: 13, fontWeight: 800, textDecoration: "none", border: `1px solid ${RED}55`, borderRadius: 10, padding: "8px 16px" }}>{t.watchVideo}</a>
+            <HowToButton move={step} lang={lang} style={{ display: "inline-block", marginTop: 10, flexShrink: 0, color: RED, fontSize: 13, fontWeight: 800, textDecoration: "none", border: `1px solid ${RED}55`, borderRadius: 10, padding: "8px 16px" }}>{t.watchVideo}</HowToButton>
           </>
         )}
       </div>
@@ -2934,6 +3014,7 @@ function WorkoutPlayer({ program, accentColor, lang, roundSec, restSec, coachOn:
                 <span style={{ color: col, fontSize: 12, fontWeight: 700 }}>{step.hedefKas}</span>
               </div>
             )}
+            {hasTechAnim(step) && <div style={{ marginTop: 14 }}><TechAnim key={"i"+step.name} move={step} size={150} color={col} /></div>}
             <VideoBlock ex={step} lang={lang} color={col} />
           </div>
         </div>
@@ -3741,6 +3822,7 @@ function MoveLibrary({ lang }) {
                 {open && ds && (
                   <div style={{ color: "#bbb", fontSize: 12.5, lineHeight: 1.6, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${LINE}` }}>
                     {ds}
+                    {hasTechAnim(m) && <div style={{ marginBottom: 8 }}><TechAnim key={"l"+m.name} move={m} size={130} color={g.cat.color} /></div>}
                     <VideoBlock ex={m} lang={lang} color={g.cat.color} allowEdit />
                   </div>
                 )}
@@ -3806,20 +3888,6 @@ function TrainingJournal({ lang, onStartFirst, onClaimBonus }) {
       days.push({ date: ds, dow: d.getDay(), count: dayEntries.length, pts: dayEntries.reduce((s,e)=>s+(e.points||0),0), min: dayEntries.reduce((s,e)=>s+(e.durationMin||0),0) });
     }
     return days;
-  }, [entries]);
-  // Bu hafta / geçen hafta karşılaştırması (Pazartesi başlangıçlı)
-  const weekStats = useMemo(() => {
-    const startOfWeek = (offset) => { const d = new Date(now); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow - offset*7); d.setHours(0,0,0,0); return d; };
-    const inRange = (dateStr, start) => { const d = new Date(dateStr); const end = new Date(start); end.setDate(end.getDate()+7); return d >= start && d < end; };
-    const thisStart = startOfWeek(0), lastStart = startOfWeek(1);
-    const thisWk = entries.filter(e => inRange(e.date, thisStart));
-    const lastWk = entries.filter(e => inRange(e.date, lastStart));
-    const sum = (arr, k) => arr.reduce((s,e)=>s+(e[k]||0),0);
-    return {
-      thisCount: thisWk.length, lastCount: lastWk.length,
-      thisMin: sum(thisWk,"durationMin"), lastMin: sum(lastWk,"durationMin"),
-      thisKcal: sum(thisWk,"calories"), lastKcal: sum(lastWk,"calories"),
-    };
   }, [entries]);
 
   const byMonth = {};
@@ -3992,32 +4060,6 @@ function TrainingJournal({ lang, onStartFirst, onClaimBonus }) {
               );
             });
           })()}
-        </div>
-      </div>
-
-      {/* Bu hafta / geçen hafta karşılaştırması */}
-      <div style={{ background: CARD, border: `1px solid ${LINE}`, borderRadius: 14, padding: "14px 16px", marginBottom: 14 }}>
-        <div style={{ color: "#999", fontSize: 10, letterSpacing: 2, fontWeight: 800, marginBottom: 12 }}>{lang === "en" ? "THIS WEEK VS LAST" : "BU HAFTA / GEÇEN HAFTA"}</div>
-        <div style={{ display: "flex", gap: 10 }}>
-          {[
-            { label: lang === "en" ? "Workouts" : "Antrenman", cur: weekStats.thisCount, prev: weekStats.lastCount, unit: "" },
-            { label: lang === "en" ? "Minutes" : "Dakika", cur: weekStats.thisMin, prev: weekStats.lastMin, unit: "" },
-            { label: lang === "en" ? "Calories" : "Kalori", cur: weekStats.thisKcal, prev: weekStats.lastKcal, unit: "" },
-          ].map((s, i) => {
-            const diff = s.cur - s.prev;
-            const up = diff > 0, down = diff < 0;
-            return (
-              <div key={i} style={{ flex: 1, textAlign: "center" }}>
-                <div style={{ color: "#fff", fontSize: 20, fontWeight: 900 }}>{s.cur}</div>
-                <div style={{ color: "#666", fontSize: 10, fontWeight: 700, marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 }}>{s.label}</div>
-                {diff !== 0 && (
-                  <div style={{ color: up ? "#10b981" : "#ef4444", fontSize: 10.5, fontWeight: 800 }}>
-                    {up ? "▲" : "▼"} {Math.abs(diff)} {lang === "en" ? "vs last wk" : "geçen haftaya göre"}
-                  </div>
-                )}
-              </div>
-            );
-          })}
         </div>
       </div>
 
@@ -5857,6 +5899,224 @@ function LottiePlayer({ src, size = 120 }) {
     return () => { try { anim && anim.destroy(); } catch {} };
   }, [src]);
   return <div ref={ref} style={{ width: size, height: size, margin: "0 auto" }} />;
+}
+
+// ─── Teknik Animasyonları (kodla çizilen çubuk adam, her cihazda çalışır) ─────
+// Hareket adından teknikleri (jab, cross, kroşe, aparkat, slip, roll...) okur ve
+// sırayla oynatır. Yan görünüm, ortodoks duruş, sağa bakıyor.
+const TA_UPPER = 22, TA_FORE = 22, TA_THIGH = 33, TA_SHIN = 33, TA_TORSO = 44;
+const TA_R = Math.PI / 180;
+// Poz: hx,hy = kalça; ta = gövde yönü; la/lf = ön kol (üst/ön kol açısı); ra/rf = arka kol;
+// lt/ls = ön bacak (uyluk/kaval); rt/rs = arka bacak; hd = baş eğimi
+function taPose(o) {
+  return Object.assign({ hx: 92, hy: 112, ta: -82, hd: 0,
+    la: 44, lf: -80, ra: 112, rf: -74,
+    lt: 52, ls: 104, rt: 124, rs: 74, g: 1 }, o || {});
+}
+const TA_GUARD = taPose();
+function taGeom(p) {
+  const pt = (x, y, a, l) => [x + Math.cos(a * TA_R) * l, y + Math.sin(a * TA_R) * l];
+  const hip = [p.hx, p.hy];
+  const sh = pt(p.hx, p.hy, p.ta, TA_TORSO);
+  const head = pt(sh[0], sh[1], p.ta + p.hd, 15);
+  const le = pt(sh[0], sh[1], p.la, TA_UPPER), lh = pt(le[0], le[1], p.lf, TA_FORE);
+  const re = pt(sh[0], sh[1], p.ra, TA_UPPER), rh = pt(re[0], re[1], p.rf, TA_FORE);
+  const lk = pt(hip[0], hip[1], p.lt, TA_THIGH), lfoot = pt(lk[0], lk[1], p.ls, TA_SHIN);
+  const rk = pt(hip[0], hip[1], p.rt, TA_THIGH), rfoot = pt(rk[0], rk[1], p.rs, TA_SHIN);
+  const G = { hip, sh, head, le, lh, re, rh, lk, lfoot, rk, rfoot };
+  if (p.g > 0) {
+    let low = Math.max(lfoot[1], rfoot[1]);
+    if (p.g > 1) low = Math.max(low, lh[1], rh[1]);
+    const dy = 186 - low;
+    for (const k in G) G[k] = [G[k][0], G[k][1] + dy];
+  }
+  return G;
+}
+// Yumruk pozları (guard'dan farkı)
+const TA_P = {
+  guard: TA_GUARD,
+  jab:   taPose({ hx: 95, ta: -80, la: -4, lf: -2, ra: 98, rf: -80 }),
+  cross: taPose({ hx: 100, ta: -72, la: 50, lf: -78, ra: -6, rf: -4, lt: 50, ls: 100, rt: 108, rs: 70 }),
+  hookL: taPose({ hx: 96, ta: -78, la: -16, lf: -108, ra: 100, rf: -78 }),
+  hookLb:taPose({ hx: 95, hy: 118, ta: -66, la: 8, lf: -104, ra: 100, rf: -78 }),
+  hookR: taPose({ hx: 100, ta: -72, la: 50, lf: -78, ra: -18, rf: -112, lt: 50, ls: 100, rt: 108, rs: 70 }),
+  hookRb:taPose({ hx: 99, ta: -62, la: 50, lf: -78, ra: 10, rf: -108, lt: 50, ls: 100, rt: 108, rs: 70 }),
+  upL:   taPose({ hx: 94, hy: 117, ta: -82, la: -64, lf: -84, ra: 100, rf: -78 }),
+  upLdip:taPose({ hx: 91, hy: 120, ta: -88, la: 80, lf: 40, ra: 100, rf: -78 }),
+  upR:   taPose({ hx: 99, ta: -74, la: 50, lf: -78, ra: -58, rf: -86, lt: 50, ls: 100, rt: 108, rs: 70 }),
+  upRdip:taPose({ hx: 93, ta: -84, la: 50, lf: -78, ra: 84, rf: 36, lt: 56, ls: 106, rt: 126, rs: 78 }),
+  slipL: taPose({ hx: 86, hy: 114, ta: -100, hd: -8 }),
+  slipR: taPose({ hx: 98, hy: 114, ta: -66, hd: 10 }),
+  duck:  taPose({ hx: 90, ta: -54, hd: 6, lt: 34, ls: 108, rt: 138, rs: 78 }),
+  lean:  taPose({ hx: 84, ta: -106, hd: -4, rt: 118, rs: 84 }),
+  parry: taPose({ la: 20, lf: -18 }),
+  block: taPose({ la: 78, lf: -96, ra: 92, rf: -100, ta: -88 }),
+  stepF: taPose({ hx: 100, lt: 40, ls: 96, rt: 132, rs: 90 }),
+  stepB: taPose({ hx: 84, lt: 66, ls: 106, rt: 112, rs: 64 }),
+  bobUp: taPose({ ta: -86 }),
+  bobDn: taPose({ ta: -80, lt: 46, ls: 108, rt: 130, rs: 80 }),
+};
+const TA_NAMES = { jab: "JAB", cross: "CROSS", hookL: "KROŞE", hookLb: "KROŞE (VÜCUT)", hookR: "KROŞE", hookRb: "KROŞE (VÜCUT)", upL: "APARKAT", upR: "APARKAT", slip: "SLIP", duck: "ÇÖK", lean: "GERİ YASLAN", parry: "PARRY", block: "BLOK", roll: "ROLL", step: "ADIM" };
+// Bir teknik → [poz, süre, etiket] listesi
+function taSeqFor(tok) {
+  const P = TA_P;
+  switch (tok) {
+    case "jab":    return [[P.jab, 150, "JAB"], [P.guard, 170]];
+    case "cross":  return [[P.cross, 160, "CROSS"], [P.guard, 190]];
+    case "hookL":  return [[P.hookL, 170, "KROŞE"], [P.guard, 190]];
+    case "hookLb": return [[P.hookLb, 170, "KROŞE · VÜCUT"], [P.guard, 190]];
+    case "hookR":  return [[P.hookR, 180, "KROŞE"], [P.guard, 200]];
+    case "hookRb": return [[P.hookRb, 180, "KROŞE · VÜCUT"], [P.guard, 200]];
+    case "upL":    return [[P.upLdip, 130, ""], [P.upL, 140, "APARKAT"], [P.guard, 190]];
+    case "upR":    return [[P.upRdip, 130, ""], [P.upR, 150, "APARKAT"], [P.guard, 200]];
+    case "slip":   return [[P.slipL, 220, "SLIP"], [P.guard, 180], [P.slipR, 220, "SLIP"], [P.guard, 180]];
+    case "roll":   return [[P.duck, 260, "ROLL"], [P.slipR, 220], [P.guard, 220]];
+    case "duck":   return [[P.duck, 300, "ÇÖK"], [P.guard, 260]];
+    case "lean":   return [[P.lean, 260, "GERİ YASLAN"], [P.guard, 240]];
+    case "parry":  return [[P.parry, 140, "PARRY"], [P.guard, 160], [P.parry, 140, "PARRY"], [P.guard, 160]];
+    case "block":  return [[P.block, 260, "BLOK"], [P.guard, 220]];
+    case "step":   return [[P.stepF, 240, "İLERİ"], [P.guard, 160], [P.stepB, 240, "GERİ"], [P.guard, 160]];
+    case "bounce": return [[P.bobUp, 220], [P.bobDn, 220], [P.bobUp, 220], [P.bobDn, 220]];
+    default: return [];
+  }
+}
+// Kuvvet / kondisyon hareketleri (kendi iskeletleriyle)
+const TA_EX = {
+  pushup: { loop: [[taPose({ hx: 58, hy: 128, ta: -14, hd: 6, la: 90, lf: 90, ra: 90, rf: 90, lt: 176, ls: 178, rt: 178, rs: 180, g: 2 }), 600, "YUKARI"],
+                   [taPose({ hx: 58, hy: 142, ta: -6, hd: 4, la: 66, lf: 118, ra: 66, rf: 118, lt: 176, ls: 178, rt: 178, rs: 180, g: 2 }), 600, "AŞAĞI"]] },
+  plank:  { loop: [[taPose({ hx: 60, hy: 134, ta: -9, hd: 4, la: 90, lf: 90, ra: 90, rf: 90, lt: 177, ls: 178, rt: 178, rs: 179, g: 2 }), 900, "SIKI TUT"],
+                   [taPose({ hx: 60, hy: 135, ta: -9, hd: 4, la: 90, lf: 90, ra: 90, rf: 90, lt: 177, ls: 178, rt: 178, rs: 179, g: 2 }), 900]] },
+  squat:  { loop: [[taPose({ hx: 92, hy: 106, ta: -90, la: 40, lf: -20, ra: 40, rf: -20, lt: 88, ls: 92, rt: 92, rs: 88 }), 600, "AYAKTA"],
+                   [taPose({ hx: 78, hy: 134, ta: -62, la: -10, lf: -8, ra: -10, rf: -8, lt: 20, ls: 106, rt: 22, rs: 108 }), 600, "ÇÖK"]] },
+  knees:  { loop: [[taPose({ hy: 112, ta: -90, la: 30, lf: -70, ra: 120, rf: -60, lt: 20, ls: 100, rt: 90, rs: 90, g: 0 }), 240, "DİZ ÇEK"],
+                   [taPose({ hy: 112, ta: -90, la: 120, lf: -60, ra: 30, rf: -70, lt: 90, ls: 90, rt: 20, rs: 100, g: 0 }), 240]] },
+  rope:   { loop: [[taPose({ hy: 104, ta: -90, la: 70, lf: 20, ra: 70, rf: 20, lt: 84, ls: 100, rt: 96, rs: 80, g: 0 }), 260, "İP"],
+                   [taPose({ hy: 114, ta: -90, la: 70, lf: 20, ra: 70, rf: 20, lt: 90, ls: 90, rt: 90, rs: 90, g: 0 }), 260]] },
+  climber:{ loop: [[taPose({ hx: 64, hy: 118, ta: -22, la: 90, lf: 90, ra: 90, rf: 90, lt: 120, ls: 40, rt: 178, rs: 180, g: 2 }), 260, "DİZ ÇEK"],
+                   [taPose({ hx: 64, hy: 118, ta: -22, la: 90, lf: 90, ra: 90, rf: 90, lt: 178, ls: 180, rt: 120, rs: 40, g: 2 }), 260]] },
+};
+function taFold(s) { return (s || "").toLocaleLowerCase("tr").replace(/\u0307/g, "").replace(/ı/g, "i").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o"); }
+const TA_NUM = { 1: "jab", 2: "cross", 3: "hookL", 4: "hookR", 5: "upL", 6: "upR" };
+const TA_PUNCH = { jab: 1, cross: 1, hookL: 1, hookR: 1, hookLb: 1, hookRb: 1, upL: 1, upR: 1 };
+function taScan(txt) {
+  // txt: küçük harf, aksanlar korunmuş. Teknikleri görüldüğü sırayla döndürür.
+  const re = /(?<![\d.,])([1-6])(b?)(?![\d.,])(?!\s*(?:dk|dakika|sn|saniye|vuruş|vurus|round|kg|x\b|\+))|jab|cross|kro[sş]e|hook|aparkat|uppercut|slip|eskiv|roll|kavis|duck|e[gğ]il\b|parry|blok|block|geri yaslan|lean back|pull|geri [cç]ekil/g;
+  const out = []; let m;
+  while ((m = re.exec(txt)) !== null) {
+    const w = m[0];
+    if (m[1]) {
+      const bef = txt.slice(Math.max(0, m.index - 3), m.index), aft = txt.slice(m.index + w.length, m.index + w.length + 2);
+      const ok = /[-–]\s*$/.test(bef) || /^\s*[-–]/.test(aft) || /\+\s*$/.test(bef) || /power\s*$/.test(txt.slice(Math.max(0, m.index - 8), m.index));
+      if (!ok) continue;
+      let t = TA_NUM[m[1]]; if (m[2]) t = t === "hookL" ? "hookLb" : t === "hookR" ? "hookRb" : t;
+      out.push(t); continue;
+    }
+    let t = null;
+    const pre = txt.slice(Math.max(0, m.index - 6), m.index);
+    const lead = /sol|lead/.test(pre);
+    if (/jab/.test(w)) t = "jab";
+    else if (/cross/.test(w)) t = "cross";
+    else if (/kro|hook/.test(w)) t = lead ? "hookL" : "hookR";
+    else if (/aparkat|uppercut/.test(w)) t = lead ? "upL" : "upR";
+    else if (/slip|eskiv/.test(w)) t = "slip";
+    else if (/roll|kavis/.test(w)) t = "roll";
+    else if (/duck|e[gğ]il/.test(w)) t = "duck";
+    else if (/parry/.test(w)) t = "parry";
+    else if (/blok|block/.test(w)) t = "block";
+    else t = "lean";
+    if (/[cç]ift\s*$/.test(pre)) out.push(t);
+    out.push(t);
+  }
+  // Ardışık aynı savunma teknikleri tek sayılsın (TR + EN karşılığı yan yana yazılmışsa)
+  return out.filter((t, i) => i === 0 || TA_PUNCH[t] || t !== out[i - 1]);
+}
+function taTokens(name) {
+  const nn = (name || "").toLocaleLowerCase("tr").replace(/\u0307/g, "");
+  const n = taFold(name);
+  if (/burpee|jump squat|patlayici squat|squat sicrama/.test(n)) return null; // Lottie var
+  const outside = nn.replace(/\([^)]*\)/g, " ");
+  let seq = taScan(outside);
+  if (!seq.length) seq = taScan(nn);
+  // Parantez içinde "(jab-cross-kroşe)" gibi tam liste varsa onu esas al
+  const par = nn.match(/\(([^)]*)\)/);
+  if (par) {
+    const words = taScan(par[1]);
+    if (words.length >= 2) seq = words;
+  }
+  if (seq.length) return { seq: seq.slice(0, 8) };
+  if (/sinav|push-?up|handstand/.test(n) && !/plank-to/.test(n)) return { ex: "pushup" };
+  if (/plank/.test(n)) return { ex: "plank" };
+  if (/mountain climber|tirmanici/.test(n)) return { ex: "climber" };
+  if (/squat|lunge|hamle/.test(n)) return { ex: "squat" };
+  if (/high knees|yuksek diz|diz cekme|butt kicks|topuk-kalca|yerinde kosu|yerinde yuruyus/.test(n)) return { ex: "knees" };
+  if (/atlama ipi|jump rope|\bip\b|double-under|ip simulasyon/.test(n)) return { ex: "rope" };
+  if (/adim|pivot|shuffle|ayak|gir-cik|daire|kayma|sekme|ladder|merdiven|cut/.test(n)) return { seq: ["step"] };
+  if (/savunma|refleks|kacir|defans/.test(n)) return { seq: ["slip", "block", "lean"] };
+  if (/guard|durus|nefes|ritim|golge|shadow/.test(n)) return { seq: ["bounce"] };
+  if (/vurus|kombin|kombo|torba|sparring|baski|seri|flurry|knockout|nakavt|kontra|counter|patlama|dril|zincir|punch|yumruk|round|switch|feint/.test(n)) return { seq: ["jab", "jab", "cross", "hookL", "cross"] };
+  return null;
+}
+function hasTechAnim(move) { return !!(move && taTokens(move.name)); }
+function taBuild(tok) {
+  if (!tok) return null;
+  if (tok.ex) return TA_EX[tok.ex].loop;
+  let frames = [];
+  tok.seq.forEach(t => { frames = frames.concat(taSeqFor(t)); });
+  if (!frames.length) return null;
+  frames.push([TA_P.guard, 350]); // kısa nefes, döngü
+  return frames;
+}
+function taLerp(a, b, k) { const o = {}; for (const key in a) o[key] = a[key] + (b[key] - a[key]) * k; return o; }
+function TechAnim({ move, size = 150, color = "#FF3333" }) {
+  const name = move ? `${move.name || ""}` : "";
+  const frames = useMemo(() => taBuild(taTokens(name)), [name]);
+  const [pose, setPose] = useState(TA_GUARD);
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    if (!frames) return;
+    let raf, t0 = null, lastLabel = "";
+    const total = frames.reduce((s, f) => s + f[1], 0);
+    const step = (ts) => {
+      if (t0 === null) t0 = ts;
+      let t = (ts - t0) % total, acc = 0, i = 0;
+      while (i < frames.length - 1 && t >= acc + frames[i][1]) { acc += frames[i][1]; i++; }
+      const prev = frames[(i + frames.length - 1) % frames.length][0];
+      const cur = frames[i];
+      let k = Math.min(1, (t - acc) / Math.max(1, cur[1]));
+      k = k * k * (3 - 2 * k);
+      setPose(taLerp(prev, cur[0], k));
+      const lb = cur[2] || lastLabel;
+      if (cur[2] && cur[2] !== lastLabel) { lastLabel = cur[2]; setLabel(cur[2]); }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [frames]);
+  if (!frames) return null;
+  const g = taGeom(pose);
+  const L = (a, b, c, w, o) => <polyline points={`${a[0]},${a[1]} ${b[0]},${b[1]} ${c[0]},${c[1]}`} fill="none" stroke={c0(o)} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />;
+  function c0(o) { return o; }
+  const dim = "#8a8a92", main = "#f2f2f2";
+  const floorY = 186;
+  return (
+    <div style={{ width: size, margin: "0 auto", position: "relative" }}>
+      <svg viewBox="14 30 172 170" width={size} height={size} style={{ display: "block" }}>
+        <line x1="20" y1={floorY + 3} x2="180" y2={floorY + 3} stroke="#ffffff22" strokeWidth="2" strokeLinecap="round" />
+        {/* arka uzuvlar (soluk) */}
+        {L(g.hip, g.rk, g.rfoot, 7, dim)}
+        {L(g.sh, g.re, g.rh, 6, dim)}
+        <circle cx={g.rh[0]} cy={g.rh[1]} r="8" fill={color} opacity="0.55" />
+        {/* gövde */}
+        <line x1={g.hip[0]} y1={g.hip[1]} x2={g.sh[0]} y2={g.sh[1]} stroke={main} strokeWidth="9" strokeLinecap="round" />
+        <circle cx={g.head[0]} cy={g.head[1]} r="11" fill={main} />
+        {/* ön uzuvlar */}
+        {L(g.hip, g.lk, g.lfoot, 7, main)}
+        {L(g.sh, g.le, g.lh, 6, main)}
+        <circle cx={g.lh[0]} cy={g.lh[1]} r="9.5" fill={color} />
+      </svg>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 4, textAlign: "center", color, fontSize: 12, fontWeight: 900, letterSpacing: 2, minHeight: 14 }}>{label}</div>
+    </div>
+  );
 }
 
 function HeroBanner({ img, color }) {
