@@ -521,7 +521,7 @@ const T = {
     pStance: "Duruş",
     stanceOrtho: "Ortodoks (sağ el)", stanceSouth: "Güney pençe (sol el)", stanceUnsure: "Emin değilim",
     pGoal: "Hedefin",
-    goalFit: "Form / kilo", goalSkill: "Teknik gelişim", goalCompete: "Müsabaka", goalStress: "Stres atmak",
+    goalBalanced: "Dengeli", goalLose: "Zayıflamak", goalFit: "Form / kondisyon", goalSkill: "Teknik gelişim", goalCompete: "Müsabaka", goalStress: "Stres atmak",
     pWeekly: "Haftalık Hedef",
     pSave: "Profili Kaydet ve Başla",
     pSkip: "Şimdilik geç",
@@ -741,7 +741,7 @@ const T = {
     pStance: "Stance",
     stanceOrtho: "Orthodox (right-handed)", stanceSouth: "Southpaw (left-handed)", stanceUnsure: "Not sure",
     pGoal: "Your Goal",
-    goalFit: "Fitness / weight", goalSkill: "Skill development", goalCompete: "Competition", goalStress: "Stress relief",
+    goalBalanced: "Balanced", goalLose: "Lose weight", goalFit: "Fitness / conditioning", goalSkill: "Skill development", goalCompete: "Competition", goalStress: "Stress relief",
     pWeekly: "Weekly Target",
     pSave: "Save Profile & Start",
     pSkip: "Skip for now",
@@ -1953,6 +1953,16 @@ function buildPlaylist(program, customRest, t) {
     const isCooldown = phase.name === "Soğuma";
     const exercises = phase.exercises || [];
     exercises.forEach((ex, exIdx) => {
+      if (ex.iv) {
+        const iv = ex.iv;
+        iv.steps.forEach(st => {
+          if (st.rest) steps.push(makeRest(st.sec, st.next, t));
+          else if (st.free) steps.push({ noHowTo: true, name: iv.freeName, nameEn: iv.freeName, desc: iv.freeDesc, phaseName: phase.name, color, seconds: st.sec, setLabel: null, timed: true, kind: "exercise" });
+          else steps.push({ noHowTo: true, name: st.name || ex.name, nameEn: st.name || ex.nameEn, desc: ex.desc, phaseName: phase.name, color, seconds: st.sec, setLabel: `${iv.lbl} ${st.r}/${iv.n}`, timed: true, kind: "exercise" });
+        });
+        if (!isWC && exIdx < exercises.length - 1) { const rs = computeRestSeconds(ex, 0, phase.name, customRest); if (rs > 0) steps.push(makeRest(rs, exercises[exIdx + 1]?.name, t)); }
+        return;
+      }
       const { sets, perSet } = parseExerciseTiming(ex);
       const restSec = computeRestSeconds(ex, perSet || 0, phase.name, customRest);
       if (perSet && sets >= 1) {
@@ -3279,9 +3289,37 @@ function FinishScreen({ program, stats, lang, onRestart, onExit }) {
 
 
 // ─── Profil / Onboarding Ekranı ───────────────────────────────────────────────
+const GOAL_INFO = {
+  goalBalanced: {
+    tr: { title: "Dengeli", text: "Hiçbir alana ağırlık verilmez. Gölge boksu, torba, ayak işi, kondisyon ve kuvvet dengeli dağılır. Henüz karar vermediysen bu uygundur.", auto: "Otomatik program: her alandan eşit pay.", prog: "Hazır programlar: hepsi karışık gösterilir." },
+    en: { title: "Balanced", text: "No area is favoured. Shadow boxing, bag, footwork, conditioning and strength are spread evenly. A good choice if you haven't decided yet.", auto: "Auto program: an even share from every area.", prog: "Ready programs: everything is shown mixed." } },
+  goalLose: {
+    tr: { title: "Zayıflamak", text: "Kalori yakmaya odaklanır. Kondisyon ve torba çalışması artar, tempolu bloklar öne çıkar. Haftada 4-5 antrenman iyi olur. Sonucu en çok beslenme belirler.", auto: "Otomatik program: kondisyon ve torba ağırlıklı, kuvvet ve ayak işi az.", prog: "Hazır programlar: koşu, ağırlıksız CrossFit ve boksör karması önce gelir." },
+    en: { title: "Lose weight", text: "Focuses on burning calories. More conditioning and bag work, with fast-paced blocks. 4-5 workouts a week works well. Nutrition matters most for the result.", auto: "Auto program: heavy on conditioning and bag, lighter on strength and footwork.", prog: "Ready programs: running, bodyweight CrossFit and boxer mix come first." } },
+  goalFit: {
+    tr: { title: "Form / kondisyon", text: "Nefes, dayanıklılık ve genel güç. Kondisyon çalışması artar, kuvvet biraz artar.", auto: "Otomatik program: kondisyon ağırlıklı, kuvvet destekli.", prog: "Hazır programlar: koşu ve CrossFit önce gelir." },
+    en: { title: "Fitness / conditioning", text: "Breathing, endurance and general strength. More conditioning work and a bit more strength.", auto: "Auto program: conditioning first, strength as support.", prog: "Ready programs: running and CrossFit come first." } },
+  goalCompete: {
+    tr: { title: "Müsabaka", text: "Maç temposuna hazırlık. Torba ve gölge boksu ağırlıkta, tur mantığıyla dayanıklılık. Kuvvet çalışması güç için ikinci planda kalır.", auto: "Otomatik program: torba ve gölge boksu ağırlıklı.", prog: "Hazır programlar: boksör karması ve ağırlıklı CrossFit önce gelir. Partnerli Antrenman bölümüne de bak." },
+    en: { title: "Competition", text: "Preparation for fight pace. Bag and shadow boxing lead, with endurance built in rounds. Strength work stays in the background for power.", auto: "Auto program: heavy on bag and shadow boxing.", prog: "Ready programs: boxer mix and weighted CrossFit come first. Also check the Partner Training section." } },
+  goalSkill: {
+    tr: { title: "Teknik gelişim", text: "Yumruk, savunma ve ayak işini temiz yapmak. Yavaş ve kontrollü tekrar. Kondisyon ve kuvvet az.", auto: "Otomatik program: gölge boksu ve ayak işi ağırlıklı.", prog: "Hazır programlar: boksör karması önce gelir." },
+    en: { title: "Skill development", text: "Clean punches, defense and footwork. Slow, controlled reps. Less conditioning and strength.", auto: "Auto program: heavy on shadow boxing and footwork.", prog: "Ready programs: boxer mix comes first." } },
+  goalStress: {
+    tr: { title: "Stres atmak", text: "Yoğun ve tempolu. Torba ağırlıkta, arkasından nefes ve esneme. Kafayı boşaltmak için.", auto: "Otomatik program: torba ve kondisyon ağırlıklı.", prog: "Hazır programlar: boksör karması ve koşu önce gelir." },
+    en: { title: "Stress relief", text: "Intense and fast. Bag-heavy, followed by breathing and stretching. To clear your head.", auto: "Auto program: heavy on bag and conditioning.", prog: "Ready programs: boxer mix and running come first." } },
+};
+const GOAL_BOL = {
+  goalLose: ["Koşu", "Ağırlıksız CrossFit", "Boksör karması"],
+  goalFit: ["Koşu", "Ağırlıksız CrossFit", "Ağırlıklı CrossFit"],
+  goalCompete: ["Boksör karması", "Ağırlıklı CrossFit"],
+  goalSkill: ["Boksör karması"],
+  goalStress: ["Boksör karması", "Koşu"],
+};
+
 function ProfileScreen({ lang, initial, onSave, onSkip, isEdit }) {
   const t = T[lang];
-  const [p, setP] = useState(initial || { name: "", age: "", weight: "", height: "", fitness: "fitMid", experience: "none", stance: "stanceOrtho", goal: "goalFit", weeklyTarget: 3 });
+  const [p, setP] = useState(initial || { name: "", age: "", weight: "", height: "", fitness: "fitMid", experience: "none", stance: "stanceOrtho", goal: "goalBalanced", weeklyTarget: 3 });
   const set = (k, v) => setP(prev => ({ ...prev, [k]: v }));
 
   const bmi = calcBMI(p.weight, p.height);
@@ -3347,7 +3385,15 @@ function ProfileScreen({ lang, initial, onSave, onSkip, isEdit }) {
         <Chips field="stance" options={[{ id: "stanceOrtho", label: t.stanceOrtho }, { id: "stanceSouth", label: t.stanceSouth }, { id: "stanceUnsure", label: t.stanceUnsure }]} />
 
         <Label>{t.pGoal}</Label>
-        <Chips field="goal" options={[{ id: "goalFit", label: t.goalFit }, { id: "goalSkill", label: t.goalSkill }, { id: "goalCompete", label: t.goalCompete }, { id: "goalStress", label: t.goalStress }]} />
+        <Chips field="goal" options={[{ id: "goalBalanced", label: t.goalBalanced }, { id: "goalLose", label: t.goalLose }, { id: "goalFit", label: t.goalFit }, { id: "goalCompete", label: t.goalCompete }, { id: "goalSkill", label: t.goalSkill }, { id: "goalStress", label: t.goalStress }]} />
+        {(() => { const gi = (GOAL_INFO[p.goal] || GOAL_INFO.goalBalanced)[lang === "en" ? "en" : "tr"]; return (
+          <div style={{ background: CARD, border: `1px solid ${LINE}`, borderRadius: 12, padding: "12px 14px", marginTop: 10 }}>
+            <div style={{ color: "#fff", fontSize: 14, fontWeight: 800, marginBottom: 5 }}>{gi.title}</div>
+            <div style={{ color: "#bbb", fontSize: 12.5, lineHeight: 1.5, marginBottom: 8 }}>{gi.text}</div>
+            <div style={{ color: "#999", fontSize: 12, lineHeight: 1.5 }}>• {gi.auto}</div>
+            <div style={{ color: "#999", fontSize: 12, lineHeight: 1.5 }}>• {gi.prog}</div>
+            <div style={{ color: "#666", fontSize: 11.5, lineHeight: 1.5, marginTop: 8 }}>{lang === "en" ? "If you don't pick anything, programs stay balanced. You can change this later in Settings." : "Bir şey seçmezsen programlar dengeli kalır. Sonra Ayarlar'dan değiştirebilirsin."}</div>
+          </div>); })()}
 
         <Label>{t.pWeekly}</Label>
         <div style={{ display: "flex", alignItems: "center", gap: 14, background: CARD, border: `1px solid ${LINE}`, borderRadius: 12, padding: "12px 16px" }}>
@@ -3617,7 +3663,8 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
       weights = { shadow: 0.24, strength: 0.28, footwork: 0.22, bag: 0.14, cardio: 0.12 };
     }
     // HEDEFE göre ince ayar (sadece otomatik dengede)
-    if (goal === "goalFit") { weights.cardio += 0.08; weights.strength += 0.02; weights.bag -= 0.05; weights.footwork -= 0.05; }
+    if (goal === "goalLose") { weights.cardio += 0.12; weights.bag += 0.05; weights.strength -= 0.03; weights.shadow -= 0.06; weights.footwork -= 0.08; }
+    else if (goal === "goalFit") { weights.cardio += 0.08; weights.strength += 0.02; weights.bag -= 0.05; weights.footwork -= 0.05; }
     else if (goal === "goalSkill") { weights.shadow += 0.06; weights.footwork += 0.06; weights.strength -= 0.06; weights.cardio -= 0.06; }
     else if (goal === "goalCompete") { weights.bag += 0.06; weights.shadow += 0.04; weights.strength -= 0.05; weights.cardio -= 0.05; }
     else if (goal === "goalStress") { weights.bag += 0.07; weights.cardio += 0.04; weights.strength -= 0.06; weights.footwork -= 0.05; }
@@ -3631,6 +3678,7 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
   const phases = [];
   // Bir hareketin "kapanış/pekiştirme" hareketi olup olmadığı (sona gelmeli)
   const isClosingMove = (nm) => /serbest|teknik gölge|karışık|kombinasyon akış|free|technical shadow|flow|freestyle/i.test(nm || "");
+  let guardUsed = false;
   order.forEach(catId => {
     const w = weights[catId]; if (!w) return;
     const catMin = Math.max(2, Math.round(mainMin * w));
@@ -3656,7 +3704,12 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
         if (/1-2|jab-cross|jab cross/.test(n)) return 2;
         return 3;
       };
-      base = [...base].sort((a, b) => teachPri(lang === "en" ? a.nameEn : a.name) - teachPri(lang === "en" ? b.nameEn : b.name));
+      // Her gün aynı sırayla başlamasın: öğretici basamaklar (duruş → jab → 1-2) günün tohumuna göre
+      // dönüşümlü öne çıkar, basamak içi hareketler karışır. Diğerleri araya girer.
+      const shift = daySeed % 3;
+      const rk = (nm) => { const pr = teachPri(nm); return pr === 3 ? 1.5 : (pr + shift) % 3; };
+      base = seededShuffle(base, daySeed * 3 + catId.length * 11)
+        .sort((a, b) => rk(lang === "en" ? a.nameEn : a.name) - rk(lang === "en" ? b.nameEn : b.name));
     }
     // KUVVET: mutlaka bir şınav olsun ve EN KOLAY şınavla başlasın; zor şınav varyasyonları (alkışlı/plyo/tek kol) sona.
     if (catId === "strength") {
@@ -3669,8 +3722,14 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
         return 3;                                                      // alkışlı/clap/plyo/tek kol/arşe/handstand = en zor
       };
       const pushes = base.filter(isPush).sort((a, b) => pushRank(a) - pushRank(b));
-      const others = base.filter(ex => !isPush(ex));
-      if (pushes.length > 0) base = [pushes[0], ...others, ...pushes.slice(1)];
+      const others = seededShuffle(base.filter(ex => !isPush(ex)), daySeed * 5 + 3);
+      if (pushes.length > 0) {
+        // Seviyeye uygun şınav varyasyonları arasından günün tohumuyla seç (hep aynı şınav gelmesin)
+        const maxRank = level === "beginner" ? 1 : (level === "intermediate" ? 2 : 3);
+        const okPush = pushes.filter(ex => pushRank(ex) <= maxRank);
+        const first = okPush.length ? seededShuffle(okPush, daySeed * 7 + 1)[0] : pushes[0];
+        base = [first, ...others, ...pushes.filter(ex => ex !== first)];
+      }
     }
     // Seçim: orta/pro'da havuzu tohuma göre KARIŞTIR (gerçek çeşitlilik);
     // çaylak ve kuvvette öğretim/kolaylık sırası korunsun diye karıştırma.
@@ -3678,6 +3737,12 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
       ? seededShuffle(base, daySeed + catId.length * 7 + exCount * 13)
       : base;
     const chosen = [];
+    const isGuardMove = (ex) => /duruş|guard|stance/i.test((lang === "en" ? ex.nameEn : ex.name) || "");
+    // Aynı programda ikinci bir guard/duruş hareketi seçme (alternatif varsa)
+    if (guardUsed) {
+      const alt = ordered.filter(ex => !isGuardMove(ex));
+      if (alt.length >= exCount) { ordered.length = 0; alt.forEach(x => ordered.push(x)); }
+    }
     // En temel hareketi (ilk eleman) çaylakta ve kuvvette her zaman başa koy (kuvvette = en kolay şınav)
     if ((level === "beginner" || catId === "strength") && ordered.length > 0) chosen.push(ordered[0]);
     for (let i = 0; i < ordered.length && chosen.length < exCount; i++) {
@@ -3688,6 +3753,7 @@ function buildAutoProgram(totalMin, level, equipment, lang, daySeed, goal, focus
       chosen.push(closers[daySeed % closers.length]);
     }
 
+    if (chosen.some(isGuardMove)) guardUsed = true;
     const perExMin = Math.max(2, Math.round(catMin / chosen.length));
     const exercises = chosen.map(ex => {
       const dm = (ex.duration || "3 dk").match(/(\d+)\s*dk/);
@@ -4693,6 +4759,7 @@ function TimerMode({ lang, soundOn, onSaved }) {
   const [left, setLeft] = useState(cfg.prep || 0);
   const iv = useRef(null);
   const leftRef = useRef(0); // combo çağırıcının, effect'i yeniden başlatmadan "kalan süre"yi okuyabilmesi için
+  const hist = useRef([]); // son 2 komut (aynı vuruşla art arda başlamasın)
   const lastPhraseRef = useRef(""); // art arda aynı sözün tekrarını engellemek için
   const cue = useRef({ ten:false, t3:false, t2:false, t1:false });
   const [combo, setCombo] = useState(false); // kombinasyon çağırıcı
@@ -4759,8 +4826,16 @@ function TimerMode({ lang, soundOn, onSaved }) {
     let stop = false;
     const pick = (arr) => {
       if (arr.length <= 1) return arr[0];
-      let choice;
-      do { choice = arr[Math.floor(Math.random() * arr.length)]; } while (choice === lastPhraseRef.current);
+      // Art arda aynı vuruşla başlayan komut verme: önceki komutla aynı ilk vuruş/kelime olmasın,
+      // son iki komut da tekrar etmesin. Uygun komut kalmazsa kuralı gevşet.
+      const first = (x) => (x || "").toLowerCase().split(/[\s,!\-]+/)[0];
+      const h = hist.current;
+      const lastFirst = first(h[h.length - 1]);
+      let pool = arr.filter(x => !h.includes(x) && first(x) !== lastFirst);
+      if (!pool.length) pool = arr.filter(x => x !== h[h.length - 1]);
+      if (!pool.length) pool = arr;
+      const choice = pool[Math.floor(Math.random() * pool.length)];
+      h.push(choice); if (h.length > 2) h.shift();
       return choice;
     };
     const say = (text) => {
@@ -6086,7 +6161,7 @@ function LottiePlayer({ src, size = 120 }) {
 // ─── Teknik Animasyonları (kodla çizilen çubuk adam, her cihazda çalışır) ─────
 // Hareket adından teknikleri (jab, cross, kroşe, aparkat, slip, roll...) okur ve
 // sırayla oynatır. Yan görünüm, ortodoks duruş, sağa bakıyor.
-const APP_VERSION = "v16";
+const APP_VERSION = "v21";
 const TA_UPPER = 22, TA_FORE = 22, TA_THIGH = 33, TA_SHIN = 33, TA_TORSO = 44;
 const TA_R = Math.PI / 180;
 // Poz: hx,hy = kalça; ta = gövde yönü; la/lf = ön kol (üst/ön kol açısı); ra/rf = arka kol;
@@ -6410,6 +6485,54 @@ const RP_NOJUMP_EN = [
 ];
 function rpNoJumpEn(txt) { let o = txt || ""; RP_NOJUMP_EN.forEach(([re, to]) => { o = o.replace(re, to); }); return o; }
 function rpNoJump(txt) { let o = txt || ""; RP_NOJUMP.forEach(([re, to]) => { o = o.replace(re, to); }); return o; }
+
+// ─── Blok içi tur sayacı: "5 tur: 2 dk gölge, 1 dk dinlen" → 5 × (2 dk iş + 1 dk dinlenme) ───
+const RP_LBL_EN = {"gölge boksu":"shadow boxing","gölge":"shadow boxing","squat":"squat","burpee":"burpee","sprint":"sprint","yumruklu jumping jack":"jumping jack with punches","dağcı şınavı":"mountain climber push-ups","plank":"plank","ip":"jump rope","en hızlı":"all-out","Russian twist":"Russian twist","V-up":"V-up","hollow rock":"hollow rock","hollow hold":"hollow hold","hızlı gölge":"fast shadow boxing","hızlı":"fast","yavaş":"slow","yürüyüş":"walk","ayak işi":"footwork","dağcı":"mountain climbers","ayı yürüyüşü":"bear crawl"};
+function rpSecOf(s) {
+  let m = s.match(/^(\d+(?:,\d+)?)\s*dk(?:\s*(\d+)\s*sn)?\s*(.*)$/);
+  if (m) return { sec: Math.round(parseFloat(m[1].replace(",", ".")) * 60) + (m[2] ? +m[2] : 0), rest: m[3] };
+  m = s.match(/^(\d+(?:,\d+)?)\s*sn\s*(.*)$/);
+  if (m) return { sec: Math.round(parseFloat(m[1].replace(",", "."))), rest: m[2] };
+  return null;
+}
+function rpIv(d, blockMin, en, noJump, blockName) {
+  const s = (d || "").replace(/dinlenme/g, "dinlen").trim();
+  if (/\bsonra\b|toplam|mümkün|süre dolana|her turda|her hareket|tur arası|aralarda|her tur|sonrası/i.test(s)) return null;
+  let n, per = null, body, m = s.match(/^(\d+)\s*tur(?:\s*x\s*(\d+(?:,\d+)?\s*(?:dk|sn))(?:\s*iş)?)?(?:\s*\(tur başı (\d+) dk\))?\s*[:,.]?\s*(.*)$/);
+  if (m) { n = +m[1]; per = m[2] ? rpSecOf(m[2]).sec : null; body = m[4]; }
+  else { m = s.match(/^(\d+)\s*x\s*(.+)$/); if (!m) return null; n = +m[1]; body = m[2]; }
+  const items = [];
+  const restM = body.match(/(?:^|[\s,.(+])(\d+(?:,\d+)?\s*(?:dk|sn))\s*dinlen/);
+  if (per !== null) {
+    items.push({ sec: per, label: "", rest: false });
+    if (restM) items.push({ sec: rpSecOf(restM[1]).sec, label: "", rest: true });
+  } else {
+    const parts = body.replace(/\([^)]*\)/g, "").replace(/\.$/, "").split(/\s*(?:,\s|\+)\s*/).map(x => x.trim()).filter(Boolean);
+    for (const q of parts) { const r = rpSecOf(q); if (!r) return null; items.push({ sec: r.sec, label: r.rest, rest: /^dinlen/.test(r.rest) }); }
+  }
+  const work = items.filter(i => !i.rest);
+  if (!work.length || items.some((i, ix) => i.rest && ix !== items.length - 1) || n < 1 || n > 20) return null;
+  const round = items.reduce((a, i) => a + i.sec, 0), tgt = blockMin * 60, lastRest = items[items.length - 1].rest ? items[items.length - 1].sec : 0;
+  let dropLast = false, left = 0;
+  if (Math.abs(n * round - tgt) <= 2) { /* tam */ }
+  else if (lastRest && Math.abs(n * round - lastRest - tgt) <= 2) dropLast = true;
+  else if (n * round < tgt && tgt - n * round <= 240) left = tgt - n * round;
+  else return null;
+  const multi = work.length > 1;
+  const nm = (lbl) => { let x = en ? (RP_LBL_EN[lbl] || lbl) : lbl; x = noJump ? (en ? rpNoJumpEn(x) : rpNoJump(x)) : x; return x.charAt(0).toUpperCase() + x.slice(1); };
+  const steps = [];
+  for (let r = 1; r <= n; r++) {
+    items.forEach((it, ix) => {
+      if (it.rest) { if (dropLast && r === n) return; steps.push({ rest: true, sec: it.sec }); }
+      else steps.push({ sec: it.sec, r, name: multi && it.label ? nm(it.label) : null });
+    });
+  }
+  if (left >= 10) steps.push({ free: true, sec: left });
+  else if (left > 0) steps[steps.length - 1].sec += left;
+  // dinlenme adımlarında "sıradaki" adı: bir sonraki iş adımının adı
+  steps.forEach((st, i) => { if (st.rest) { const nx = steps.slice(i + 1).find(x => !x.rest); st.next = nx ? (nx.free ? null : (nx.name || blockName)) : null; } });
+  return { n, steps, lbl: en ? "Round" : "Tur", freeName: en ? "Free round" : "Serbest tur", freeDesc: en ? "Fill the remaining time with any move you like, at an easy pace." : "Kalan süreyi istediğin hareketle, rahat tempoda doldur." };
+}
 function rpBuild(p, lvlIdx, lang, noJump) {
   const en = lang === "en";
   const tx = (x) => { const t = en ? (RP_EN[x] || x) : x; return noJump ? (en ? rpNoJumpEn(t) : rpNoJump(t)) : t; };
@@ -6419,12 +6542,16 @@ function rpBuild(p, lvlIdx, lang, noJump) {
     title: en ? p.en : p.n,
     subtitle: `${p.d} ${en ? "min" : "dk"} • ${en ? lv.en : lv.tr}`,
     totalTime: `${p.d} dk`, level: lv.id, wcType: p.w, skipWC: !!p.skip,
-    phases: [{ name: en ? (RP_BOL_EN[p.b] || p.b) : p.b, color, duration: `${p.d} dk`, exercises: p.l[lvlIdx].map(b => ({ name: tx(b[1]), nameEn: tx(b[1]), sets: null, duration: `${b[0]} dk`, desc: tx(b[2]), rest: 0, met: 7, noHowTo: true })) }],
+    phases: [{ name: en ? (RP_BOL_EN[p.b] || p.b) : p.b, color, duration: `${p.d} dk`, exercises: p.l[lvlIdx].map(b => ({ name: tx(b[1]), nameEn: tx(b[1]), sets: null, duration: `${b[0]} dk`, desc: tx(b[2]), rest: 0, met: 7, noHowTo: true, iv: rpIv(b[2], b[0], en, noJump, tx(b[1])) })) }],
   };
 }
 function rpLoad(key, def) { try { const v = window.localStorage.getItem(key); return v == null ? def : JSON.parse(v); } catch { return def; } }
 function rpSave(key, v) { try { window.localStorage.setItem(key, JSON.stringify(v)); } catch {} }
-function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachOn, soundOn, warnSec, onWorkoutComplete, profileLevel }) {
+const WB = { bg: "#f3eee2", ink: "#141414", card: "#ffffff", mute: "#6b6459", red: "#d7261e", hi: "#ffe14d", green: "#1f8a4c", blue: "#1d4ed8" };
+const WB_HEAD = "Impact, 'Arial Narrow Bold', 'Arial Black', sans-serif";
+const WB_MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+const wbBox = (extra) => ({ background: WB.card, border: `2.5px solid ${WB.ink}`, borderRadius: 6, boxShadow: `4px 4px 0 ${WB.ink}`, ...extra });
+function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachOn, soundOn, warnSec, onWorkoutComplete, profileLevel, goal }) {
   const en = lang === "en";
   const [lvlIdx, setLvlIdx] = useState(() => { const i = RP_LEVELS.findIndex(l => l.id === profileLevel); return i >= 0 ? i : 0; });
   const [dur, setDur] = useState("all");
@@ -6432,117 +6559,159 @@ function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachO
   const [noJump, setNoJump] = useState(() => !!rpLoad("boxerpro_nojump_v1", false));
   const [done, setDone] = useState(() => rpLoad("boxerpro_plan4w_v1", {}));
   const [view, setView] = useState("list"); // list | plan
-  const [sel, setSel] = useState(null);     // { p, planKey }
+  const [sel, setSel] = useState(null);     // { p, planKey, lvl }
+  const [playing, setPlaying] = useState(false);
   const avail = (p) => (p.e || []).every(e => equipment.includes(e));
-  const list = RP_PROGRAMS.filter(p => avail(p) && (dur === "all" || p.d === dur) && (bol === "all" || p.b === bol));
+  const pref = GOAL_BOL[goal] || [];
+  const rank = (p) => { const i = pref.indexOf(p.b); return i < 0 ? 99 : i; };
+  const list = RP_PROGRAMS.filter(p => avail(p) && (dur === "all" || p.d === dur) && (bol === "all" || p.b === bol)).map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   const hidden = RP_PROGRAMS.length - RP_PROGRAMS.filter(avail).length;
   const bols = Object.keys(RP_COLORS);
   const today = new Date(); const doy = Math.floor((today - new Date(today.getFullYear(), 0, 0)) / 86400000);
-  const pool = RP_PROGRAMS.filter(p => avail(p) && p.b !== "Toparlanma");
+  const pool0 = RP_PROGRAMS.filter(p => avail(p) && p.b !== "Toparlanma");
+  const poolG = pool0.filter(p => pref.includes(p.b));
+  const pool = poolG.length ? poolG : pool0;
   const daily = pool.length ? pool[(doy * 7 + lvlIdx) % pool.length] : null;
   const toggleNoJump = () => { const v = !noJump; setNoJump(v); rpSave("boxerpro_nojump_v1", v); };
   const markDone = (k, v) => { const d = { ...done }; if (v) d[k] = 1; else delete d[k]; setDone(d); rpSave("boxerpro_plan4w_v1", d); };
   const doneCount = Object.keys(done).length;
-  const chip = (on, c) => ({ background: on ? `${c || RED}25` : CARD, color: on ? (c || RED) : "#888", border: `1.5px solid ${on ? (c || RED) + "88" : LINE}`, borderRadius: 10, padding: "8px 10px", fontSize: 12, fontWeight: 800, cursor: "pointer" });
   const bolLabel = (b) => en ? (RP_BOL_EN[b] || b) : b;
+  const min = en ? "min" : "dk";
+  const chip = (on) => ({ background: on ? WB.ink : WB.card, color: on ? "#fff" : WB.ink, border: `2px solid ${WB.ink}`, borderRadius: 4, padding: "8px 10px", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" });
+  const label = (txt) => <div style={{ fontFamily: WB_HEAD, color: WB.ink, fontSize: 13, letterSpacing: 2, margin: "0 0 8px", textTransform: "uppercase" }}>{txt}</div>;
+  const backBtn = (fn) => <button onClick={fn} style={{ background: "transparent", border: "none", color: WB.ink, fontSize: 14, fontWeight: 800, cursor: "pointer", marginBottom: 12, padding: 0, textDecoration: "underline" }}>← {en ? "Back" : "Geri"}</button>;
+  const wrap = (kids) => <div style={{ margin: "-20px -20px 0", padding: "20px 18px 30px", background: WB.bg, minHeight: "calc(100vh - 80px)", color: WB.ink }}>{kids}</div>;
+
+  if (sel && playing) {
+    const program = rpBuild(sel.p, sel.lvl != null ? sel.lvl : lvlIdx, lang, noJump);
+    return <WorkoutPlayer program={program} accentColor={RP_COLORS[sel.p.b] || RED} lang={lang} roundSec={roundSec} restSec={restSec} coachOn={coachOn} soundOn={soundOn} warnSec={warnSec}
+      onExit={() => setPlaying(false)} onComplete={(info) => { if (sel.planKey) markDone(sel.planKey, true); setPlaying(false); onWorkoutComplete && onWorkoutComplete(info); }} />;
+  }
 
   if (sel) {
-    const program = rpBuild(sel.p, sel.lvl != null ? sel.lvl : lvlIdx, lang, noJump);
-    return (
+    const li = sel.lvl != null ? sel.lvl : lvlIdx;
+    const program = rpBuild(sel.p, li, lang, noJump);
+    const exs = program.phases[0].exercises;
+    const needs = (sel.p.e || []).map(id => { const q = EQUIPMENT.find(x => x.id === id) || {}; return `${q.icon || ""} ${en ? q.en : q.tr}`; });
+    return wrap(
       <div>
-        <button onClick={() => setSel(null)} style={{ background: "transparent", border: "none", color: "#888", fontSize: 14, fontWeight: 700, cursor: "pointer", marginBottom: 14, padding: 0 }}>← {en ? "Back" : "Geri"}</button>
-        <ProgramDisplay program={program} accentColor={RP_COLORS[sel.p.b] || RED} lang={lang} roundSec={roundSec} restSec={restSec} coachOn={coachOn} soundOn={soundOn} warnSec={warnSec}
-          onComplete={(info) => { if (sel.planKey) markDone(sel.planKey, true); onWorkoutComplete && onWorkoutComplete(info); }} equipment={equipment} level={program.level} />
+        {backBtn(() => setSel(null))}
+        <div style={wbBox({ padding: 16, marginBottom: 14, background: WB.hi })}>
+          <div style={{ fontFamily: WB_MONO, fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>{bolLabel(sel.p.b).toUpperCase()} · {sel.p.d} {min.toUpperCase()}</div>
+          <div style={{ fontFamily: WB_HEAD, fontSize: 32, lineHeight: 1.05, textTransform: "uppercase", margin: "6px 0 4px" }}>{program.title}</div>
+          <div style={{ fontSize: 12.5, fontWeight: 700 }}>{en ? RP_LEVELS[li].en : RP_LEVELS[li].tr}{needs.length ? " · " + needs.join(", ") : (en ? " · No equipment" : " · Ekipmansız")}</div>
+        </div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+          {RP_LEVELS.map(l => <button key={l.id} onClick={() => setSel({ ...sel, lvl: l.idx })} style={{ ...chip(li === l.idx), flex: 1 }}>{en ? l.en : l.tr}</button>)}
+        </div>
+        {exs.map((e, i) => (
+          <div key={i} style={wbBox({ padding: 0, marginBottom: 10, display: "flex", overflow: "hidden" })}>
+            <div style={{ background: WB.ink, color: "#fff", width: 64, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "10px 0" }}>
+              <div style={{ fontFamily: WB_HEAD, fontSize: 26, lineHeight: 1 }}>{parseInt(e.duration)}</div>
+              <div style={{ fontFamily: WB_MONO, fontSize: 10, letterSpacing: 1 }}>{min.toUpperCase()}</div>
+            </div>
+            <div style={{ padding: "10px 12px", flex: 1, minWidth: 0 }}>
+              <div style={{ fontFamily: WB_MONO, fontSize: 10, color: WB.red, fontWeight: 800, letterSpacing: 1 }}>{en ? "BLOCK" : "BLOK"} {i + 1}</div>
+              <div style={{ fontFamily: WB_HEAD, fontSize: 18, textTransform: "uppercase", margin: "2px 0 4px" }}>{e.name}</div>
+              <div style={{ fontSize: 13, lineHeight: 1.45, color: "#2a2620" }}>{e.desc}</div>
+            </div>
+          </div>
+        ))}
+        <button onClick={toggleNoJump} style={{ ...chip(noJump), width: "100%", textAlign: "left", marginBottom: 12 }}>{noJump ? "☑" : "☐"} {en ? "No-jump mode" : "Sıçramasız mod"}</button>
+        <div style={{ fontSize: 12, color: WB.mute, marginBottom: 12, lineHeight: 1.4 }}>{en ? "Warm-up and cool-down are offered when you press start." : "Isınma ve soğuma, başlat'a basınca sorulur."}</div>
+        <button onClick={() => setPlaying(true)} style={{ width: "100%", background: WB.red, color: "#fff", border: `2.5px solid ${WB.ink}`, borderRadius: 6, boxShadow: `4px 4px 0 ${WB.ink}`, padding: "15px", fontFamily: WB_HEAD, fontSize: 20, letterSpacing: 2, textTransform: "uppercase", cursor: "pointer" }}>▶ {en ? "Start workout" : "Antrenmanı başlat"}</button>
       </div>
     );
   }
 
   if (view === "plan") {
-    return (
+    return wrap(
       <div>
-        <button onClick={() => setView("list")} style={{ background: "transparent", border: "none", color: "#888", fontSize: 14, fontWeight: 700, cursor: "pointer", marginBottom: 12, padding: 0 }}>← {en ? "Back" : "Geri"}</button>
-        <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, marginBottom: 4 }}>{en ? "Start from Zero: 4 weeks" : "Sıfırdan Başla: 4 hafta"}</div>
-        <div style={{ color: "#999", fontSize: 12.5, lineHeight: 1.45, marginBottom: 12 }}>{en ? "A day-by-day plan for beginners, no equipment needed. Week 1 is short and easy, then it grows." : "Yeni başlayanlar için günü günü hazır plan. Ekipman gerekmez. İlk hafta kısa ve hafif, sonra yavaş yavaş artar."} <b style={{ color: GOLD }}>{doneCount}/28</b></div>
+        {backBtn(() => setView("list"))}
+        <div style={{ fontFamily: WB_HEAD, fontSize: 30, textTransform: "uppercase", lineHeight: 1.05 }}>{en ? "Start from zero" : "Sıfırdan başla"}</div>
+        <div style={{ fontFamily: WB_MONO, fontSize: 12, fontWeight: 800, margin: "4px 0 8px" }}>{en ? "4 WEEKS" : "4 HAFTA"} · {doneCount}/28</div>
+        <div style={{ fontSize: 13, lineHeight: 1.45, color: "#2a2620", marginBottom: 14 }}>{en ? "A day-by-day plan for beginners, no equipment needed. Week 1 is short and easy, then it grows." : "Yeni başlayanlar için günü günü hazır plan. Ekipman gerekmez. İlk hafta kısa ve hafif, sonra yavaş yavaş artar."}</div>
         {[1, 2, 3, 4].map(w => (
-          <div key={w} style={{ marginBottom: 14 }}>
-            <div style={{ color: GOLD, fontSize: 11, fontWeight: 900, letterSpacing: 2, marginBottom: 6 }}>{en ? "WEEK" : "HAFTA"} {w}</div>
+          <div key={w} style={{ marginBottom: 16 }}>
+            <div style={{ display: "inline-block", background: WB.ink, color: "#fff", fontFamily: WB_HEAD, letterSpacing: 2, fontSize: 14, padding: "3px 10px", marginBottom: 8 }}>{en ? "WEEK" : "HAFTA"} {w}</div>
             {RP_PLAN.filter(x => x[0] === w).map(x => {
               const key = `w${x[0]}d${x[1]}`; const p = x[2] ? RP_PROGRAMS.find(q => q.n === x[2]) : null; const isDone = !!done[key];
-              const c = p ? (RP_COLORS[p.b] || RED) : "#444";
               return (
-                <div key={key} style={{ display: "flex", alignItems: "center", gap: 8, background: CARD, border: `1px solid ${isDone ? "#22c55e66" : LINE}`, borderRadius: 12, padding: "10px 12px", marginBottom: 6 }}>
-                  <button onClick={() => markDone(key, !isDone)} style={{ width: 26, height: 26, borderRadius: 13, border: `2px solid ${isDone ? "#22c55e" : "#444"}`, background: isDone ? "#22c55e" : "transparent", color: "#fff", fontWeight: 900, cursor: "pointer", flexShrink: 0 }}>{isDone ? "✓" : ""}</button>
+                <div key={key} style={wbBox({ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", marginBottom: 8, boxShadow: `3px 3px 0 ${WB.ink}`, background: isDone ? "#dff3e6" : WB.card })}>
+                  <button onClick={() => markDone(key, !isDone)} style={{ width: 28, height: 28, borderRadius: 4, border: `2.5px solid ${WB.ink}`, background: isDone ? WB.green : "#fff", color: "#fff", fontWeight: 900, cursor: "pointer", flexShrink: 0 }}>{isDone ? "✓" : ""}</button>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ color: "#777", fontSize: 10.5, fontWeight: 800 }}>{en ? "DAY" : "GÜN"} {x[1]}</div>
-                    <div style={{ color: p ? "#fff" : "#888", fontSize: 14, fontWeight: 800 }}>{p ? (en ? p.en : p.n) : (en ? "Rest day" : "Dinlenme günü")}</div>
-                    {p && <div style={{ color: c, fontSize: 11, fontWeight: 700 }}>{p.d} {en ? "min" : "dk"} • {bolLabel(p.b)}</div>}
+                    <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, color: WB.mute }}>{en ? "DAY" : "GÜN"} {x[1]}</div>
+                    <div style={{ fontFamily: WB_HEAD, fontSize: 16, textTransform: "uppercase", color: p ? WB.ink : WB.mute }}>{p ? (en ? p.en : p.n) : (en ? "Rest day" : "Dinlenme günü")}</div>
+                    {p && <div style={{ fontSize: 11, fontWeight: 700, color: WB.mute }}>{p.d} {min} · {bolLabel(p.b)}</div>}
                   </div>
-                  {p && <button onClick={() => setSel({ p, planKey: key, lvl: 0 })} style={{ background: RED, color: "#fff", border: "none", borderRadius: 9, padding: "8px 12px", fontSize: 12, fontWeight: 900, cursor: "pointer" }}>{en ? "OPEN" : "AÇ"}</button>}
+                  {p && <button onClick={() => setSel({ p, planKey: key, lvl: 0 })} style={{ ...chip(false), background: WB.hi }}>{en ? "OPEN" : "AÇ"}</button>}
                 </div>
               );
             })}
           </div>
         ))}
-        <button onClick={() => { setDone({}); rpSave("boxerpro_plan4w_v1", {}); }} style={{ background: "transparent", color: "#666", border: `1px solid ${LINE}`, borderRadius: 10, padding: "8px 12px", fontSize: 12, cursor: "pointer" }}>{en ? "Reset plan" : "Planı sıfırla"}</button>
+        <button onClick={() => { setDone({}); rpSave("boxerpro_plan4w_v1", {}); }} style={chip(false)}>{en ? "Reset plan" : "Planı sıfırla"}</button>
       </div>
     );
   }
 
-  return (
+  const dateStr = today.toLocaleDateString(en ? "en-GB" : "tr-TR", { day: "numeric", month: "long" }).toUpperCase();
+  return wrap(
     <div>
-      <div style={{ color: "#fff", fontSize: 20, fontWeight: 900, marginBottom: 4 }}>{en ? "Ready Programs" : "Hazır Programlar"}</div>
-      <div style={{ color: "#999", fontSize: 12.5, lineHeight: 1.45, marginBottom: 14 }}>{en ? "Pick the equipment you have. Only programs you can do will show." : "Elindeki ekipmanları seç. Sadece yapabileceğin programlar görünür."}</div>
-      <div style={{ color: "#555", fontSize: 10, letterSpacing: 3, marginBottom: 8, fontWeight: 700 }}>{en ? "MY EQUIPMENT" : "EKİPMANIM"}</div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
-        {EQUIPMENT.filter(e => e.id !== "none" && e.id !== "dips" && e.id !== "rowing").map(e => {
-          const on = equipment.includes(e.id);
-          return <button key={e.id} onClick={() => toggleEquip(e.id)} style={chip(on, "#22c55e")}>{e.icon} {en ? e.en : e.tr}{on ? " ✓" : ""}</button>;
-        })}
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", borderBottom: `4px solid ${WB.ink}`, paddingBottom: 8, marginBottom: 14 }}>
+        <div style={{ fontFamily: WB_HEAD, fontSize: 38, lineHeight: 1, textTransform: "uppercase" }}>{en ? "Programs" : "Programlar"}</div>
+        <div style={{ fontFamily: WB_MONO, fontSize: 11, fontWeight: 800 }}>{dateStr}</div>
       </div>
-      <div style={{ color: "#555", fontSize: 10, letterSpacing: 3, marginBottom: 8, fontWeight: 700 }}>{en ? "LEVEL" : "SEVİYE"}</div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {RP_LEVELS.map(l => <button key={l.id} onClick={() => setLvlIdx(l.idx)} style={{ ...chip(lvlIdx === l.idx), flex: 1 }}>{en ? l.en : l.tr}</button>)}
-      </div>
-      <button onClick={toggleNoJump} style={{ ...chip(noJump, "#3b82f6"), width: "100%", textAlign: "left", marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 16 }}>{noJump ? "☑️" : "⬜"}</span>
-        <span style={{ flex: 1 }}>{en ? "No-jump mode (easier on joints)" : "Sıçramasız mod (eklem dostu)"}<span style={{ display: "block", fontWeight: 500, fontSize: 10.5, color: "#888" }}>{en ? "Swaps jumps and rope for low-impact moves. Text swap is approximate." : "Sıçrama ve ip yerine eklem dostu hareketler yazar. Metin değişimi yaklaşıktır."}</span></span>
-      </button>
 
       {daily && (
-        <button onClick={() => setSel({ p: daily })} style={{ width: "100%", textAlign: "left", background: `linear-gradient(135deg, ${GOLD}22, ${CARD})`, border: `1.5px solid ${GOLD}66`, borderRadius: 14, padding: 14, marginBottom: 10, cursor: "pointer" }}>
-          <div style={{ color: GOLD, fontSize: 10, letterSpacing: 2, fontWeight: 900 }}>{en ? "TODAY'S PROGRAM" : "GÜNÜN PROGRAMI"}</div>
-          <div style={{ color: "#fff", fontSize: 17, fontWeight: 900, marginTop: 2 }}>{en ? daily.en : daily.n}</div>
-          <div style={{ color: "#aaa", fontSize: 12, marginTop: 2 }}>{daily.d} {en ? "min" : "dk"} • {bolLabel(daily.b)} • {en ? RP_LEVELS[lvlIdx].en : RP_LEVELS[lvlIdx].tr}</div>
+        <button onClick={() => setSel({ p: daily })} style={{ ...wbBox({ background: WB.hi, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 12 }), fontFamily: "inherit", color: WB.ink }}>
+          <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5 }}>{en ? "WORKOUT OF THE DAY" : "GÜNÜN PROGRAMI"}</div>
+          <div style={{ fontFamily: WB_HEAD, fontSize: 26, textTransform: "uppercase", lineHeight: 1.05, margin: "4px 0" }}>{en ? daily.en : daily.n}</div>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>{daily.d} {min} · {bolLabel(daily.b)} · {en ? RP_LEVELS[lvlIdx].en : RP_LEVELS[lvlIdx].tr}</div>
         </button>
       )}
-      <button onClick={() => setView("plan")} style={{ width: "100%", textAlign: "left", background: "linear-gradient(135deg, #22c55e22, " + CARD + ")", border: "1.5px solid #22c55e66", borderRadius: 14, padding: 14, marginBottom: 16, cursor: "pointer" }}>
-        <div style={{ color: "#22c55e", fontSize: 10, letterSpacing: 2, fontWeight: 900 }}>{en ? "BEGINNER PLAN" : "YENİ BAŞLAYANLAR İÇİN"}</div>
-        <div style={{ color: "#fff", fontSize: 17, fontWeight: 900, marginTop: 2 }}>{en ? "Start from Zero: 4 weeks" : "Sıfırdan Başla: 4 hafta"}</div>
-        <div style={{ color: "#aaa", fontSize: 12, marginTop: 2 }}>{en ? "Day-by-day plan" : "Günü günü hazır plan"} • {doneCount}/28 {en ? "done" : "tamamlandı"}</div>
+      <button onClick={() => setView("plan")} style={{ ...wbBox({ background: WB.ink, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 18, boxShadow: `4px 4px 0 ${WB.red}` }), fontFamily: "inherit", color: "#fff" }}>
+        <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, color: WB.hi }}>{en ? "BEGINNER PLAN" : "YENİ BAŞLAYANLAR İÇİN"}</div>
+        <div style={{ fontFamily: WB_HEAD, fontSize: 24, textTransform: "uppercase", margin: "4px 0" }}>{en ? "Start from zero: 4 weeks" : "Sıfırdan başla: 4 hafta"}</div>
+        <div style={{ fontSize: 12, opacity: 0.85 }}>{doneCount}/28 {en ? "done" : "tamamlandı"}</div>
       </button>
 
-      <div style={{ color: "#555", fontSize: 10, letterSpacing: 3, marginBottom: 8, fontWeight: 700 }}>{en ? "DURATION" : "SÜRE"}</div>
+      {label(en ? "1 · My equipment" : "1 · Elimdeki ekipman")}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16 }}>
+        {EQUIPMENT.filter(e => e.id !== "none" && e.id !== "dips" && e.id !== "rowing").map(e => {
+          const on = equipment.includes(e.id);
+          return <button key={e.id} onClick={() => toggleEquip(e.id)} style={chip(on)}>{e.icon} {en ? e.en : e.tr}{on ? " ✓" : ""}</button>;
+        })}
+      </div>
+      {label(en ? "2 · Level" : "2 · Seviye")}
       <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-        {[["all", en ? "All" : "Hepsi"], [15, "15 " + (en ? "min" : "dk")], [30, "30 " + (en ? "min" : "dk")], [45, "45 " + (en ? "min" : "dk")]].map(([v, l]) => <button key={String(v)} onClick={() => setDur(v)} style={{ ...chip(dur === v), flex: 1 }}>{l}</button>)}
+        {RP_LEVELS.map(l => <button key={l.id} onClick={() => setLvlIdx(l.idx)} style={{ ...chip(lvlIdx === l.idx), flex: 1 }}>{en ? l.en : l.tr}</button>)}
+      </div>
+      <button onClick={toggleNoJump} style={{ ...chip(noJump), width: "100%", textAlign: "left", marginBottom: 16 }}>{noJump ? "☑" : "☐"} {en ? "No-jump mode (easier on joints)" : "Sıçramasız mod (eklem dostu)"}</button>
+
+      {label(en ? "3 · Pick a program" : "3 · Program seç")}
+      {pref.length > 0 && <div style={{ fontSize: 12, color: WB.mute, margin: "-2px 0 8px" }}>{en ? `Your goal: ${GOAL_INFO[goal].en.title}. Recommended ones are listed first.` : `Hedefin: ${GOAL_INFO[goal].tr.title}. Sana uygun olanlar önce.`}</div>}
+      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+        {[["all", en ? "All" : "Hepsi"], [15, "15 " + min], [30, "30 " + min], [45, "45 " + min]].map(([v, l]) => <button key={String(v)} onClick={() => setDur(v)} style={{ ...chip(dur === v), flex: 1 }}>{l}</button>)}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
         <button onClick={() => setBol("all")} style={chip(bol === "all")}>{en ? "All types" : "Tüm türler"}</button>
-        {bols.map(b => <button key={b} onClick={() => setBol(b)} style={chip(bol === b, RP_COLORS[b])}>{bolLabel(b)}</button>)}
+        {bols.map(b => <button key={b} onClick={() => setBol(b)} style={chip(bol === b)}>{bolLabel(b)}</button>)}
       </div>
-      {list.length === 0 && <div style={{ color: "#888", fontSize: 13, padding: 14, textAlign: "center" }}>{en ? "No program for this filter. Add equipment or change the filter." : "Bu seçime uygun program yok. Ekipman ekle ya da filtreyi değiştir."}</div>}
-      {list.map(p => {
-        const c = RP_COLORS[p.b] || RED;
-        return (
-          <button key={p.id} onClick={() => setSel({ p })} style={{ width: "100%", textAlign: "left", background: CARD, border: `1px solid ${LINE}`, borderLeft: `4px solid ${c}`, borderRadius: 12, padding: "11px 12px", marginBottom: 8, cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ color: "#fff", fontSize: 14.5, fontWeight: 800 }}>{en ? p.en : p.n}</div>
-              <div style={{ color: c, fontSize: 11, fontWeight: 700, marginTop: 2 }}>{bolLabel(p.b)}{(p.e || []).length ? " • " + p.e.map(id => (EQUIPMENT.find(x => x.id === id) || {}).icon || "").join(" ") : ""}</div>
-            </div>
-            <div style={{ color: "#fff", fontSize: 13, fontWeight: 900, background: "#ffffff12", borderRadius: 8, padding: "5px 8px" }}>{p.d} {en ? "min" : "dk"}</div>
-          </button>
-        );
-      })}
-      {hidden > 0 && <div style={{ color: "#666", fontSize: 11.5, textAlign: "center", marginTop: 8 }}>{en ? `${hidden} more programs need other equipment.` : `${hidden} program daha başka ekipman gerektiriyor.`}</div>}
+      {list.length === 0 && <div style={{ color: WB.mute, fontSize: 13, padding: 14, textAlign: "center" }}>{en ? "No program for this filter. Add equipment or change the filter." : "Bu seçime uygun program yok. Ekipman ekle ya da filtreyi değiştir."}</div>}
+      {list.map(p => (
+        <button key={p.id} onClick={() => setSel({ p })} style={{ ...wbBox({ width: "100%", textAlign: "left", padding: 0, marginBottom: 10, display: "flex", overflow: "hidden", cursor: "pointer", boxShadow: `3px 3px 0 ${WB.ink}` }), fontFamily: "inherit", color: WB.ink }}>
+          <div style={{ background: WB.ink, color: "#fff", width: 58, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ fontFamily: WB_HEAD, fontSize: 24, lineHeight: 1 }}>{p.d}</div>
+            <div style={{ fontFamily: WB_MONO, fontSize: 9.5, letterSpacing: 1 }}>{min.toUpperCase()}</div>
+          </div>
+          <div style={{ padding: "10px 12px", flex: 1, minWidth: 0 }}>
+            <div style={{ fontFamily: WB_HEAD, fontSize: 18, textTransform: "uppercase", lineHeight: 1.1 }}>{en ? p.en : p.n}{pref.includes(p.b) && <span style={{ fontFamily: WB_MONO, fontSize: 9.5, background: WB.hi, border: `1.5px solid ${WB.ink}`, padding: "1px 5px", marginLeft: 6, verticalAlign: "middle" }}>{en ? "FOR YOU" : "SANA UYGUN"}</span>}</div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: WB.mute, marginTop: 3 }}>{bolLabel(p.b)}{(p.e || []).length ? "  " + p.e.map(id => (EQUIPMENT.find(x => x.id === id) || {}).icon || "").join(" ") : ""}</div>
+          </div>
+        </button>
+      ))}
+      {hidden > 0 && <div style={{ color: WB.mute, fontSize: 12, textAlign: "center", marginTop: 8 }}>{en ? `${hidden} more programs need other equipment.` : `${hidden} program daha başka ekipman gerektiriyor.`}</div>}
     </div>
   );
 }
@@ -6622,6 +6791,7 @@ function AppInner() {
     { id: "home", icon: "🏠", label: lang === "en" ? "Home" : "Ana", title: lang === "en" ? "Home" : "Ana Ekran" },
     { id: "progress", icon: "📊", label: lang === "en" ? "Analysis" : "Analiz", title: lang === "en" ? "Personal Analysis" : "Kişisel Analiz" },
     { id: "train", icon: "🥊", label: lang === "en" ? "Train" : "Antrenman", title: lang === "en" ? "Training Time" : "Antrenman Vakti" },
+    { id: "programs", icon: "📋", label: lang === "en" ? "Programs" : "Program", title: lang === "en" ? "Programs" : "Programlar" },
     { id: "techniques", icon: "📚", label: lang === "en" ? "Moves" : "Teknik", title: lang === "en" ? "Techniques & Moves" : "Teknik ve Hareketler" },
     { id: "more", icon: "⚙️", label: lang === "en" ? "Settings" : "Ayarlar", title: lang === "en" ? "Settings" : "Ayarlar" },
   ];
@@ -6725,7 +6895,7 @@ function AppInner() {
       </div>
 
       <div key={tab + (favProgram ? "fav" : "") + (tab === "train" ? trainSub + (autoInitMin || "") : "")} className="tab-content" style={{ padding: "20px 20px calc(env(safe-area-inset-bottom) + 110px)" }}>
-        {!favProgram && (() => {
+        {!favProgram && tab !== "programs" && (() => {
           const accents = { home: RED, progress: "#3b82f6", train: "#f97316", techniques: "#a855f7", more: "#10b981" };
           const ac = accents[tab] || RED;
           const cur = tabs.find(x => x.id === tab) || {};
@@ -6858,13 +7028,14 @@ function AppInner() {
         {tab === "techniques" && (<div><HeroBanner img={BANNER_TECH} color="#a855f7" /><MoveLibrary lang={lang} /></div>)}
 
         {/* ── ANTRENMAN (Train): üstte segment geçişi ── */}
+        {tab === "programs" && <ReadyPrograms lang={lang} equipment={equipment} toggleEquip={toggleEquip} roundSec={roundSec} restSec={restSec} coachOn={coachOn} soundOn={soundOn} warnSec={warnSec} onWorkoutComplete={onWorkoutComplete} profileLevel={profile && profile.experience} goal={profile && profile.goal} />}
         {tab === "train" && (
           <div>
             {!autoFlowActive && (
               <>
                 <HeroBanner img={BANNER_TRAIN} color="#f97316" />
                 <div style={{ display: "flex", gap: 6, background: CARD, borderRadius: 12, padding: 4, marginBottom: 18 }}>
-                  {[{ id: "auto", icon: "⚡", label: lang === "en" ? "Auto" : "Otomatik" }, { id: "build", icon: "🥊", label: lang === "en" ? "Build" : "Kendin Kur" }, { id: "prog", icon: "📋", label: lang === "en" ? "Programs" : "Programlar" }, { id: "run", icon: "⏱️", label: lang === "en" ? "Timer" : "Timer" }].map(sg => (
+                  {[{ id: "auto", icon: "⚡", label: lang === "en" ? "Auto" : "Otomatik" }, { id: "build", icon: "🥊", label: lang === "en" ? "Build" : "Kendin Kur" }, { id: "run", icon: "⏱️", label: lang === "en" ? "Timer" : "Timer" }].map(sg => (
                     <button key={sg.id} onClick={() => setTrainSub(sg.id)} style={{ flex: 1, background: trainSub === sg.id ? RED : "transparent", color: trainSub === sg.id ? "#fff" : "#888", border: "none", borderRadius: 9, padding: "10px 4px", fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}>{sg.icon} {sg.label}</button>
                   ))}
                 </div>
@@ -6878,7 +7049,6 @@ function AppInner() {
               )
             )}
             {trainSub === "build" && <ProgramPicker lang={lang} roundSec={roundSec} restSec={restSec} coachOn={coachOn} soundOn={soundOn} warnSec={warnSec} equipment={equipment} onWorkoutComplete={onWorkoutComplete} />}
-            {trainSub === "prog" && <ReadyPrograms lang={lang} equipment={equipment} toggleEquip={toggleEquip} roundSec={roundSec} restSec={restSec} coachOn={coachOn} soundOn={soundOn} warnSec={warnSec} onWorkoutComplete={onWorkoutComplete} profileLevel={profile && profile.experience} />}
             {trainSub === "run" && <TimerMode lang={lang} soundOn={soundOn} onSaved={onRunSaved} />}
           </div>
         )}
@@ -6907,7 +7077,7 @@ function AppInner() {
       {/* Sabit alt menü (fotoğraftaki gibi) */}
       <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 100, background: "rgba(16,16,20,0.92)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", borderTop: `1px solid ${LINE}`, padding: "8px 6px calc(env(safe-area-inset-bottom) + 8px)", maxWidth: 430, margin: "0 auto", display: "flex" }}>
         {tabs.map(tb => {
-          const accents = { home: RED, progress: "#3b82f6", train: "#f97316", techniques: "#a855f7", more: "#10b981" };
+          const accents = { home: RED, progress: "#3b82f6", train: "#f97316", programs: "#f5c518", techniques: "#a855f7", more: "#10b981" };
           const ac = accents[tb.id] || RED;
           const active = tab === tb.id;
           return (
