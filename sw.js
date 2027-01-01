@@ -1,5 +1,5 @@
 // BOXER PRO service worker — kurulabilirlik + hızlı yeniden yükleme
-const CACHE = 'boxerpro-v23';
+const CACHE = 'boxerpro-v25';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './icon-192.png?v=3', './icon-512.png?v=3', './apple-touch-icon.png?v=3',

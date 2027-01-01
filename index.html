@@ -5265,6 +5265,16 @@ function RunningMode({ lang, onSaved }) {
 
 // Otomatik Program akışının 1. adımı: sadece seviye seçimi, ayrı ve görsel ağırlıklı bir ekran.
 // Seçim yapılınca 2. ekrana (AutoProgram kurulum ekranı) geçilir.
+function StepDots({ cur, total }) {
+  return (
+    <div style={{ display: "flex", gap: 6, justifyContent: "center", alignItems: "center", marginBottom: 14 }}>
+      {Array.from({ length: total }).map((_, i) => (
+        <span key={i} style={{ width: i === cur ? 22 : 8, height: 8, borderRadius: 4, background: i <= cur ? RED : LINE, transition: "all 0.25s" }} />
+      ))}
+    </div>
+  );
+}
+
 function AutoLevelPicker({ lang, onPick, titleOverride, descOverride }) {
   const t = T[lang];
   const options = [
@@ -5275,6 +5285,7 @@ function AutoLevelPicker({ lang, onPick, titleOverride, descOverride }) {
   ];
   return (
     <div>
+      {!titleOverride && <StepDots cur={0} total={4} />}
       <div style={{ background: `linear-gradient(135deg, ${RED}15, ${CARD})`, border: `1px solid ${RED}44`, borderRadius: 16, padding: 18, marginBottom: 20 }}>
         <div style={{ fontSize: 30, marginBottom: 8 }}>{titleOverride ? "🛠️" : "⚡"}</div>
         <div style={{ color: "#fff", fontSize: 18, fontWeight: 900, marginBottom: 6 }}>{titleOverride || t.autoTitle}</div>
@@ -5308,6 +5319,8 @@ function AutoProgram({ lang, roundSec, restSec, coachOn, soundOn, warnSec, equip
   const goal = prof && prof.goal; // hedefe göre kişiselleştirme
   const isPremium = loadPremium();
   const [tired, setTired] = useState(false); // "Bugün yorgunum" — daha çok dinlenme, daha hafif kategori dağılımı
+  const [step, setStep] = useState(0); // adım adım kurulum: her seçim ayrı sayfa
+  useEffect(() => { window.scrollTo(0, 0); }, [step]);
 
   // Ana ekrandan Hızlı/Standart/Tam/Pro kartına basıldıysa: kurulum ekranını atla,
   // profildeki seviye + hedefe göre programı hemen oluştur.
@@ -5347,141 +5360,132 @@ function AutoProgram({ lang, roundSec, restSec, coachOn, soundOn, warnSec, equip
     );
   }
 
-  return (
-    <div>
-      <div style={{ background: `linear-gradient(135deg, ${RED}15, ${CARD})`, border: `1px solid ${RED}44`, borderRadius: 16, padding: 18, marginBottom: 20 }}>
-        <div style={{ fontSize: 30, marginBottom: 8 }}>⚡</div>
-        <div style={{ color: "#fff", fontSize: 18, fontWeight: 900, marginBottom: 6 }}>{t.autoTitle}</div>
-        <div style={{ color: "#aaa", fontSize: 13, lineHeight: 1.5 }}>{t.autoDesc}</div>
-      </div>
+  const en = lang === "en";
+  const steps = levelLocked ? ["dur", "state", "focus"] : ["level", "dur", "state", "focus"];
+  const sIdx = Math.min(step, steps.length - 1);
+  const cur = steps[sIdx];
+  const dotIdx = (levelLocked ? 1 : 0) + sIdx;
+  const goNext = () => setStep(Math.min(sIdx + 1, steps.length - 1));
+  const goPrev = () => { if (sIdx > 0) setStep(sIdx - 1); else if (levelLocked && onChangeLevel) onChangeLevel(); };
+  const canGoBack = sIdx > 0 || (levelLocked && !!onChangeLevel);
+  const generate = (fc) => {
+    if (!canUseAuto()) { setLimitHit(true); return; }
+    const p = buildAutoProgram(totalMin, level, equipment, lang, Math.floor(Math.random() * 100000), goal, fc, tired, true);
+    if (!isPremium) bumpAutoGen();
+    setProgram(p);
+  };
+  const lvObj = LEVELS.find(l => l.id === level);
+  const lvLabel = level === "mix" ? "🔀 " + (en ? "MIX" : "KARMA") : (lvObj ? `${lvObj.icon} ${en ? lvObj.en : lvObj.tr}` : "");
+  const chips = [];
+  if (cur !== "level") chips.push(lvLabel);
+  if (cur === "state" || cur === "focus") chips.push(fmtDur(totalMin));
+  if (cur === "focus") chips.push(tired ? (en ? "Tired" : "Yorgun") : (en ? "Normal" : "Normal"));
+  const stepTitle = { level: en ? "Pick your level" : "Seviyeni seç", dur: en ? "How much time do you have?" : "Ne kadar süren var?", state: en ? "How do you feel today?" : "Bugün nasıl hissediyorsun?", focus: t.focusTitle }[cur];
+  const stepHint = { level: en ? "Mix blends moves from every level." : "Karışık seviye her seviyeden hareketi bir arada verir.", dur: en ? "Total time includes rests. Warm-up and cool-down are offered separately when you start." : "Seçtiğin süre dinlenmeler dahildir. Isınma ve soğuma antrenman başlarken ayrıca sorulur.", state: en ? "Tired gives the same total time with a lighter load." : "Yorgunsan toplam süre aynı kalır, yük daha hafif olur.", focus: t.focusHint }[cur];
+  const bigCard = (on, color) => ({ width: "100%", display: "flex", alignItems: "center", gap: 14, background: on ? `${color}1f` : CARD, border: `1.5px solid ${on ? color : LINE}`, borderRadius: 16, padding: "18px 16px", cursor: "pointer", textAlign: "left" });
 
-      {/* Seviye */}
-      {levelLocked ? (
-        <button onClick={() => onChangeLevel && onChangeLevel()} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", background: CARD, border: `1px solid ${LINE}`, borderRadius: 12, padding: "10px 14px", marginBottom: 18, cursor: "pointer" }}>
-          <span style={{ color: "#888", fontSize: 11, fontWeight: 700, letterSpacing: 1 }}>{t.level}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ color: level === "mix" ? GOLD : (LEVELS.find(l=>l.id===level)||{}).color, fontSize: 13, fontWeight: 900 }}>
-              {level === "mix" ? "🔀 " + (lang === "en" ? "MIX" : "KARMA") : (() => { const lo = LEVELS.find(l=>l.id===level); return lo ? `${lo.icon} ${lang==="en"?lo.en:lo.tr}` : ""; })()}
-            </span>
-            <span style={{ color: "#666", fontSize: 11 }}>✎</span>
-          </span>
-        </button>
-      ) : (
-      <div style={{ marginBottom: 18 }}>
-        <div style={{ color: "#555", fontSize: 10, letterSpacing: 3, marginBottom: 10, fontWeight: 700 }}>{t.level}</div>
-        <div style={{ display: "flex", gap: 8 }}>
-          {LEVELS.map(l => (
-            <button key={l.id} onClick={() => setLevel(l.id)} style={{ flex: 1, background: level === l.id ? `${l.color}25` : CARD, color: level === l.id ? l.color : "#666", border: `1.5px solid ${level === l.id ? l.color : LINE}`, borderRadius: 10, padding: "10px 4px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>
-              {l.icon} {lang === "en" ? l.en : l.tr}
+  return (
+    <div className="tab-content" key={cur}>
+      <StepDots cur={dotIdx} total={4} />
+      {canGoBack && <button onClick={goPrev} style={{ background: "none", border: "none", color: RED, fontSize: 13, cursor: "pointer", marginBottom: 10, fontWeight: 700, padding: 0 }}>‹ {t.back}</button>}
+      {chips.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+          {chips.map((c, i) => <span key={i} style={{ background: CARD, border: `1px solid ${LINE}`, borderRadius: 20, padding: "4px 10px", color: "#bbb", fontSize: 11.5, fontWeight: 800 }}>{c}</span>)}
+        </div>
+      )}
+      <div style={{ color: "#fff", fontSize: 22, fontWeight: 900, marginBottom: 6, lineHeight: 1.2 }}>{stepTitle}</div>
+      <div style={{ color: "#888", fontSize: 12.5, lineHeight: 1.5, marginBottom: 18 }}>{stepHint}</div>
+
+      {cur === "level" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {[...LEVELS, { id: "mix", icon: "🔀", tr: "KARIŞIK SEVİYE", en: "MIX", color: GOLD }].map(l => (
+            <button key={l.id} onClick={() => { setLevel(l.id); goNext(); }} style={bigCard(level === l.id, l.color)}>
+              <span style={{ fontSize: 26 }}>{l.icon}</span>
+              <span style={{ color: l.color, fontSize: 16, fontWeight: 900, letterSpacing: 0.5 }}>{en ? l.en : l.tr}</span>
             </button>
           ))}
-          <button onClick={() => setLevel("mix")} style={{ flex: 1, background: level === "mix" ? `${GOLD}25` : CARD, color: level === "mix" ? GOLD : "#666", border: `1.5px solid ${level === "mix" ? GOLD : LINE}`, borderRadius: 10, padding: "10px 4px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>
-            🔀 {lang === "en" ? "MIX" : "KARMA"}
+        </div>
+      )}
+
+      {cur === "dur" && (
+        <div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginBottom: 14 }}>
+            {DURATIONS.map(m => {
+              const on = totalMin === m;
+              return (
+                <button key={m} onClick={() => { setTotalMin(m); goNext(); }} style={{ background: on ? `linear-gradient(150deg, ${RED}, #b91c1c)` : CARD, color: on ? "#fff" : "#ddd", border: `1.5px solid ${on ? RED : LINE}`, borderRadius: 14, padding: "16px 4px", cursor: "pointer" }}>
+                  <div style={{ fontSize: m < 60 ? 20 : 13, fontWeight: 900, lineHeight: m < 60 ? 1 : 1.25, minHeight: 20, display: "flex", alignItems: "center", justifyContent: "center" }}>{m < 60 ? m : fmtDur(m)}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.8, marginTop: 4 }}>{m < 60 ? (en ? "min" : "dakika") : ""}</div>
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: CARD, border: `1px solid ${LINE}`, borderRadius: 14, padding: "12px 14px", marginBottom: 14 }}>
+            <span style={{ color: "#999", fontSize: 12, fontWeight: 700 }}>{en ? "Or set it yourself" : "Ya da kendin ayarla"}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <button onClick={() => setTotalMin(m => Math.max(5, m - 5))} style={{ width: 34, height: 34, borderRadius: 9, border: `1px solid ${RED}55`, background: "transparent", color: RED, fontSize: 18, fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>−</button>
+              <span style={{ color: "#fff", fontSize: 15, fontWeight: 900, minWidth: 58, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{totalMin} {en ? "min" : "dk"}</span>
+              <button onClick={() => setTotalMin(m => Math.min(180, m + 5))} style={{ width: 34, height: 34, borderRadius: 9, border: `1px solid ${RED}55`, background: "transparent", color: RED, fontSize: 18, fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>+</button>
+            </div>
+          </div>
+          <button onClick={goNext} style={{ width: "100%", padding: "15px", borderRadius: 14, border: "none", background: RED, color: "#fff", fontSize: 15, fontWeight: 900, cursor: "pointer" }}>{en ? "Continue" : "Devam"} ›</button>
+        </div>
+      )}
+
+      {cur === "state" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <button onClick={() => { setTired(false); goNext(); }} style={bigCard(!tired, "#22c55e")}>
+            <span style={{ fontSize: 30 }}>💪</span>
+            <span><div style={{ color: "#fff", fontSize: 16, fontWeight: 900 }}>{en ? "Ready, normal load" : "Hazırım, normal yük"}</div><div style={{ color: "#888", fontSize: 12, marginTop: 3 }}>{en ? "Balanced program" : "Dengeli program"}</div></span>
+          </button>
+          <button onClick={() => { setTired(true); goNext(); }} style={bigCard(tired, "#3b82f6")}>
+            <span style={{ fontSize: 30 }}>😴</span>
+            <span><div style={{ color: "#fff", fontSize: 16, fontWeight: 900 }}>{en ? "I'm tired today" : "Bugün yorgunum"}</div><div style={{ color: "#888", fontSize: 12, marginTop: 3 }}>{en ? "More rest, less strength and bag work" : "Daha çok dinlenme, daha az kuvvet ve torba"}</div></span>
           </button>
         </div>
-        {level === "mix" && <div style={{ color: "#888", fontSize: 11, lineHeight: 1.4, marginTop: 8 }}>{lang === "en" ? "Mixes Rookie, Rising and Pro moves together." : "Çaylak, Yükseliş ve Pro hareketlerini bir arada karıştırır."}</div>}
-      </div>
       )}
 
-      {/* Toplam süre seçimi */}
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-          <span style={{ fontSize: 16 }}>⏱️</span>
-          <span style={{ color: "#fff", fontSize: 15, fontWeight: 900, letterSpacing: 0.3 }}>{t.totalDuration}</span>
-          <span style={{ marginLeft: "auto", color: RED, fontSize: 14, fontWeight: 900 }}>{fmtDur(totalMin)}</span>
-        </div>
-        <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
-          {DURATIONS.map(m => {
-            const on = totalMin === m;
-            return (
-              <button key={m} onClick={() => setTotalMin(m)} style={{ flexShrink: 0, minWidth: 64, position: "relative", overflow: "hidden", background: on ? `linear-gradient(150deg, ${RED}, #b91c1c)` : CARD, color: on ? "#fff" : "#aaa", border: `1.5px solid ${on ? RED : LINE}`, borderRadius: 12, padding: "10px 6px 8px", cursor: "pointer", boxShadow: on ? `0 4px 14px ${RED}44` : "none", transition: "all 0.15s" }}>
-                <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1 }}>{m}</div>
-                <div style={{ fontSize: 8.5, fontWeight: 700, opacity: 0.85, marginTop: 2, letterSpacing: 0.3 }}>{lang === "en" ? "min" : "dakika"}</div>
-                {on && <div style={{ position: "absolute", top: 3, right: 5, fontSize: 9 }}>✓</div>}
-              </button>
-            );
-          })}
-        </div>
-        <div style={{ color: "#666", fontSize: 10.5, lineHeight: 1.35, marginTop: 10, marginBottom: 12, display: "flex", alignItems: "flex-start", gap: 6, background: "#ffffff06", borderRadius: 10, padding: "8px 10px" }}>
-          <span>ℹ️</span><span>{lang === "en" ? "Selected duration includes rest periods. Warm-up and cool-down are offered separately when you start. Fine-tune via Edit." : "Seçtiğiniz süre dinlenmeler dahildir. Isınma ve soğuma antrenman başlarken ayrıca sorulur. Düzenle'den ayarlayabilirsiniz."}</span>
-        </div>
-        {/* Elle ince ayar — hazır süreler dışında istediğin dakikayı kendin belirle */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: CARD, border: `1px solid ${LINE}`, borderRadius: 14, padding: "12px 14px" }}>
-          <span style={{ color: "#999", fontSize: 12, fontWeight: 700 }}>{lang === "en" ? "Or set it yourself" : "Ya da kendin ayarla"}</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button onClick={() => setTotalMin(m => Math.max(5, m - 5))} style={{ width: 30, height: 30, borderRadius: 9, border: `1px solid ${RED}55`, background: "transparent", color: RED, fontSize: 17, fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>−</button>
-            <span style={{ color: "#fff", fontSize: 14.5, fontWeight: 900, minWidth: 54, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>{totalMin} {lang === "en" ? "min" : "dk"}</span>
-            <button onClick={() => setTotalMin(m => Math.min(180, m + 5))} style={{ width: 30, height: 30, borderRadius: 9, border: `1px solid ${RED}55`, background: "transparent", color: RED, fontSize: 17, fontWeight: 900, cursor: "pointer", lineHeight: 1 }}>+</button>
+      {cur === "focus" && (
+        <div>
+          {!isPremium && (
+            <div style={{ background: limitHit ? `${GOLD}18` : "#ffffff06", border: `1px solid ${limitHit ? GOLD : LINE}`, borderRadius: 10, padding: 11, marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 15 }}>{limitHit ? "🔒" : "ℹ️"}</span>
+              <span style={{ color: limitHit ? GOLD : "#888", fontSize: 11.5, lineHeight: 1.4, fontWeight: limitHit ? 700 : 400 }}>{t.freeLimitAuto}</span>
+            </div>
+          )}
+          <button onClick={() => generate({})} style={{ width: "100%", padding: "18px", borderRadius: 16, border: "none", background: `linear-gradient(135deg, ${RED}, #ff6b6b)`, color: "#fff", fontSize: 16, fontWeight: 900, cursor: "pointer", boxShadow: `0 6px 24px ${RED}55`, marginBottom: 18 }}>
+            {t.generateAuto}<div style={{ fontSize: 11.5, fontWeight: 700, opacity: 0.85, marginTop: 3 }}>⚖️ {t.focusAll}</div>
+          </button>
+          <div style={{ color: "#555", fontSize: 10, letterSpacing: 2, marginBottom: 10, fontWeight: 700 }}>{en ? "OR PICK A FOCUS" : "YA DA ODAK SEÇ"}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+            {SOLO_CATEGORIES.map(c => {
+              const on = !!focusCats[c.id];
+              const lvl = focusCats[c.id];
+              return (
+                <div key={c.id} style={{ background: on ? `${c.color}11` : "transparent", border: `1.5px solid ${on ? c.color : LINE}`, borderRadius: 12, padding: on ? "10px 12px" : "0" }}>
+                  <button onClick={() => toggleFocus(c.id)}
+                    style={{ width: "100%", background: "transparent", color: on ? "#fff" : "#888", border: on ? "none" : `1.5px solid ${LINE}`, borderRadius: on ? 0 : 10, padding: on ? "0 0 8px 0" : "11px 13px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-start" }}>
+                    <span>{c.icon}</span>{en ? c.en : c.tr}{on && <span style={{ color: c.color, marginLeft: "auto" }}>✓</span>}
+                  </button>
+                  {on && (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {[["low", t.intLow], ["mid", t.intMid], ["high", t.intHigh]].map(([key, label]) => (
+                        <button key={key} onClick={() => setIntensity(c.id, key)}
+                          style={{ flex: 1, background: lvl === key ? c.color : CARD, color: lvl === key ? "#000" : "#999", border: `1px solid ${lvl === key ? c.color : LINE}`, borderRadius: 8, padding: "7px 4px", fontSize: 11.5, fontWeight: 800, cursor: "pointer" }}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
-      </div>
-
-      {/* Bugün yorgunum — daha hafif bir program üretir, toplam süre aynı kalır */}
-      <button onClick={() => setTired(v => !v)}
-        style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, background: tired ? "#3b82f61a" : CARD, border: `1.5px solid ${tired ? "#3b82f6" : LINE}`, borderRadius: 12, padding: "13px 14px", marginBottom: 20, cursor: "pointer", textAlign: "left" }}>
-        <span style={{ fontSize: 20 }}>😴</span>
-        <span style={{ flex: 1 }}>
-          <div style={{ color: tired ? "#3b82f6" : "#ddd", fontSize: 13.5, fontWeight: 800 }}>{lang === "en" ? "I'm tired today" : "Bugün Yorgunum"}</div>
-          <div style={{ color: "#777", fontSize: 11, lineHeight: 1.4, marginTop: 2 }}>{lang === "en" ? "Same total time, lighter load — more rest, less strength/bag." : "Toplam süre aynı, yük daha hafif — daha çok dinlenme, daha az kuvvet/torba."}</div>
-        </span>
-        <span style={{ width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${tired ? "#3b82f6" : "#555"}`, background: tired ? "#3b82f6" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          {tired && <span style={{ color: "#fff", fontSize: 13, fontWeight: 900 }}>✓</span>}
-        </span>
-      </button>
-
-      {/* Neye odaklanmak istersin — kategori + yoğunluk seçimi */}
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ color: "#555", fontSize: 10, letterSpacing: 2, marginBottom: 6, fontWeight: 700 }}>{t.focusTitle.toUpperCase()}</div>
-        <div style={{ color: "#777", fontSize: 11, lineHeight: 1.4, marginBottom: 10 }}>{t.focusHint}</div>
-        {/* Dengeli (hepsi) */}
-        <button onClick={() => setFocusCats({})}
-          style={{ background: Object.keys(focusCats).length === 0 ? RED : CARD, color: Object.keys(focusCats).length === 0 ? "#fff" : "#888", border: `1.5px solid ${Object.keys(focusCats).length === 0 ? RED : LINE}`, borderRadius: 10, padding: "9px 13px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", marginBottom: 8 }}>
-          ⚖️ {t.focusAll}
-        </button>
-        {/* Kategoriler — her biri seçilince altında Az/Orta/Yoğun çıkar */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {SOLO_CATEGORIES.map(c => {
-            const on = !!focusCats[c.id];
-            const lvl = focusCats[c.id];
-            return (
-              <div key={c.id} style={{ background: on ? `${c.color}11` : "transparent", border: `1.5px solid ${on ? c.color : LINE}`, borderRadius: 12, padding: on ? "10px 12px" : "0" }}>
-                <button onClick={() => toggleFocus(c.id)}
-                  style={{ width: "100%", background: "transparent", color: on ? "#fff" : "#888", border: on ? "none" : `1.5px solid ${LINE}`, borderRadius: on ? 0 : 10, padding: on ? "0 0 8px 0" : "11px 13px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-start" }}>
-                  <span>{c.icon}</span>{lang === "en" ? c.en : c.tr}{on && <span style={{ color: c.color, marginLeft: "auto" }}>✓</span>}
-                </button>
-                {on && (
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {[["low", t.intLow], ["mid", t.intMid], ["high", t.intHigh]].map(([key, label]) => (
-                      <button key={key} onClick={() => setIntensity(c.id, key)}
-                        style={{ flex: 1, background: lvl === key ? c.color : CARD, color: lvl === key ? "#000" : "#999", border: `1px solid ${lvl === key ? c.color : LINE}`, borderRadius: 8, padding: "7px 4px", fontSize: 11.5, fontWeight: 800, cursor: "pointer" }}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Ücretsiz limit uyarısı */}
-      {!isPremium && (
-        <div style={{ background: limitHit ? `${GOLD}18` : "#ffffff06", border: `1px solid ${limitHit ? GOLD : LINE}`, borderRadius: 10, padding: 11, marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 15 }}>{limitHit ? "🔒" : "ℹ️"}</span>
-          <span style={{ color: limitHit ? GOLD : "#888", fontSize: 11.5, lineHeight: 1.4, fontWeight: limitHit ? 700 : 400 }}>{t.freeLimitAuto}</span>
+          {Object.keys(focusCats).length > 0 && (
+            <button onClick={() => generate(focusCats)} style={{ width: "100%", padding: "16px", borderRadius: 14, border: "none", background: `linear-gradient(135deg, ${RED}, #ff6b6b)`, color: "#fff", fontSize: 15, fontWeight: 900, cursor: "pointer" }}>{t.generateAuto}</button>
+          )}
         </div>
       )}
-
-      <button onClick={() => {
-          if (!canUseAuto()) { setLimitHit(true); return; }
-          const p = buildAutoProgram(totalMin, level, equipment, lang, Math.floor(Math.random() * 100000), goal, focusCats, tired, true);
-          if (!isPremium) bumpAutoGen();
-          setProgram(p);
-        }}
-        style={{ width: "100%", padding: "18px", borderRadius: 16, border: "none", background: `linear-gradient(135deg, ${RED}, #ff6b6b)`, color: "#fff", fontSize: 17, fontWeight: 900, cursor: "pointer", letterSpacing: 1, boxShadow: `0 6px 24px ${RED}55` }}>
-        {t.generateAuto}
-      </button>
     </div>
   );
 }
@@ -6178,7 +6182,7 @@ function LottiePlayer({ src, size = 120 }) {
 // ─── Teknik Animasyonları (kodla çizilen çubuk adam, her cihazda çalışır) ─────
 // Hareket adından teknikleri (jab, cross, kroşe, aparkat, slip, roll...) okur ve
 // sırayla oynatır. Yan görünüm, ortodoks duruş, sağa bakıyor.
-const APP_VERSION = "v23";
+const APP_VERSION = "v25";
 const TA_UPPER = 22, TA_FORE = 22, TA_THIGH = 33, TA_SHIN = 33, TA_TORSO = 44;
 const TA_R = Math.PI / 180;
 // Poz: hx,hy = kalça; ta = gövde yönü; la/lf = ön kol (üst/ön kol açısı); ra/rf = arka kol;
@@ -6575,7 +6579,8 @@ function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachO
   const [bol, setBol] = useState("all");
   const [noJump, setNoJump] = useState(() => !!rpLoad("boxerpro_nojump_v1", false));
   const [done, setDone] = useState(() => rpLoad("boxerpro_plan4w_v1", {}));
-  const [view, setView] = useState("list"); // list | plan
+  const [view, setView] = useState("list"); // list | plan | wiz | results
+  const [wizStep, setWizStep] = useState(0);
   const [sel, setSel] = useState(null);     // { p, planKey, lvl }
   const [playing, setPlaying] = useState(false);
   const avail = (p) => (p.e || []).every(e => equipment.includes(e));
@@ -6673,48 +6678,83 @@ function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachO
   }
 
   const dateStr = today.toLocaleDateString(en ? "en-GB" : "tr-TR", { day: "numeric", month: "long" }).toUpperCase();
-  return wrap(
-    <div>
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", borderBottom: `4px solid ${WB.ink}`, paddingBottom: 8, marginBottom: 14 }}>
-        <div style={{ fontFamily: WB_HEAD, fontSize: 38, lineHeight: 1, textTransform: "uppercase" }}>{en ? "Programs" : "Programlar"}</div>
-        <div style={{ fontFamily: WB_MONO, fontSize: 11, fontWeight: 800 }}>{dateStr}</div>
-      </div>
+  const lvlTxt = en ? RP_LEVELS[lvlIdx].en : RP_LEVELS[lvlIdx].tr;
+  const durTxt = dur === "all" ? (en ? "Any length" : "Tüm süreler") : `${dur} ${min}`;
+  const bolTxt = bol === "all" ? (en ? "All types" : "Tüm türler") : bolLabel(bol);
+  const head = (title) => (
+    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", borderBottom: `4px solid ${WB.ink}`, paddingBottom: 8, marginBottom: 14 }}>
+      <div style={{ fontFamily: WB_HEAD, fontSize: 34, lineHeight: 1, textTransform: "uppercase" }}>{title}</div>
+      <div style={{ fontFamily: WB_MONO, fontSize: 11, fontWeight: 800 }}>{dateStr}</div>
+    </div>
+  );
+  const bigBtn = (on, onClick, kids) => (
+    <button onClick={onClick} style={{ ...wbBox({ width: "100%", textAlign: "left", padding: "14px", marginBottom: 10, cursor: "pointer", background: on ? WB.hi : WB.card, boxShadow: `3px 3px 0 ${WB.ink}` }), fontFamily: "inherit", color: WB.ink, display: "flex", alignItems: "center", gap: 12 }}>{kids}</button>
+  );
+  const redBtn = (onClick, txt) => <button onClick={onClick} style={{ width: "100%", background: WB.red, color: "#fff", border: `2.5px solid ${WB.ink}`, borderRadius: 6, boxShadow: `4px 4px 0 ${WB.ink}`, padding: "15px", fontFamily: WB_HEAD, fontSize: 19, letterSpacing: 2, textTransform: "uppercase", cursor: "pointer" }}>{txt}</button>;
+  const wizTitle = (t, h) => (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ fontFamily: WB_HEAD, fontSize: 28, textTransform: "uppercase", lineHeight: 1.05 }}>{t}</div>
+      {h && <div style={{ fontSize: 12.5, color: WB.mute, marginTop: 4, lineHeight: 1.4 }}>{h}</div>}
+    </div>
+  );
 
-      {daily && (
-        <button onClick={() => setSel({ p: daily })} style={{ ...wbBox({ background: WB.hi, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 12 }), fontFamily: "inherit", color: WB.ink }}>
-          <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5 }}>{en ? "WORKOUT OF THE DAY" : "GÜNÜN PROGRAMI"}</div>
-          <div style={{ fontFamily: WB_HEAD, fontSize: 26, textTransform: "uppercase", lineHeight: 1.05, margin: "4px 0" }}>{en ? daily.en : daily.n}</div>
-          <div style={{ fontSize: 12, fontWeight: 700 }}>{daily.d} {min} · {bolLabel(daily.b)} · {en ? RP_LEVELS[lvlIdx].en : RP_LEVELS[lvlIdx].tr}</div>
-        </button>
-      )}
-      <button onClick={() => setView("plan")} style={{ ...wbBox({ background: WB.ink, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 18, boxShadow: `4px 4px 0 ${WB.red}` }), fontFamily: "inherit", color: "#fff" }}>
-        <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, color: WB.hi }}>{en ? "BEGINNER PLAN" : "YENİ BAŞLAYANLAR İÇİN"}</div>
-        <div style={{ fontFamily: WB_HEAD, fontSize: 24, textTransform: "uppercase", margin: "4px 0" }}>{en ? "Start from zero: 4 weeks" : "Sıfırdan başla: 4 hafta"}</div>
-        <div style={{ fontSize: 12, opacity: 0.85 }}>{doneCount}/28 {en ? "done" : "tamamlandı"}</div>
-      </button>
+  if (view === "wiz") {
+    const goBack = () => { if (wizStep > 0) setWizStep(wizStep - 1); else setView("list"); };
+    return wrap(
+      <div key={wizStep}>
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {[0, 1, 2, 3].map(k => <div key={k} style={{ flex: 1, height: 7, border: `2px solid ${WB.ink}`, background: k <= wizStep ? WB.ink : "transparent" }} />)}
+        </div>
+        {backBtn(goBack)}
+        {wizStep === 0 && (
+          <div>
+            {wizTitle(en ? "What equipment do you have?" : "Elinde ne var?", en ? "Tick what you own. Nothing? Just continue." : "Sahip olduklarını işaretle. Hiçbiri yoksa devam et.")}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
+              {EQUIPMENT.filter(e => e.id !== "none" && e.id !== "dips" && e.id !== "rowing").map(e => {
+                const on = equipment.includes(e.id);
+                return <button key={e.id} onClick={() => toggleEquip(e.id)} style={{ ...chip(on), display: "flex", alignItems: "center", gap: 8, padding: "9px 10px", textAlign: "left" }}><Photo name={"ek-" + EQ_IMG[e.id]} radius={5} style={{ width: 34, height: 34, flexShrink: 0 }} fallback={<span style={{ fontSize: 20 }}>{e.icon}</span>} /><span style={{ flex: 1 }}>{en ? e.en : e.tr}</span>{on && <span>✓</span>}</button>;
+              })}
+            </div>
+            {redBtn(() => setWizStep(1), (en ? "Continue" : "Devam") + " ›")}
+          </div>
+        )}
+        {wizStep === 1 && (
+          <div>
+            {wizTitle(en ? "Your level" : "Seviyen", en ? "Tap one to continue." : "Birine dokun, devam eder.")}
+            {RP_LEVELS.map(l => bigBtn(lvlIdx === l.idx, () => { setLvlIdx(l.idx); setWizStep(2); }, <div key={l.id} style={{ fontFamily: WB_HEAD, fontSize: 22, textTransform: "uppercase" }}>{en ? l.en : l.tr}</div>))}
+            <button onClick={toggleNoJump} style={{ ...chip(noJump), width: "100%", textAlign: "left", marginTop: 4 }}>{noJump ? "☑" : "☐"} {en ? "No-jump mode (easier on joints)" : "Sıçramasız mod (eklem dostu)"}</button>
+          </div>
+        )}
+        {wizStep === 2 && (
+          <div>
+            {wizTitle(en ? "How long?" : "Ne kadar süre?", null)}
+            {[["all", en ? "Any length" : "Fark etmez"], [15, "15 " + min], [30, "30 " + min], [45, "45 " + min]].map(([v, l]) => bigBtn(dur === v, () => { setDur(v); setWizStep(3); }, <div key={String(v)} style={{ fontFamily: WB_HEAD, fontSize: 22, textTransform: "uppercase" }}>{l}</div>))}
+          </div>
+        )}
+        {wizStep === 3 && (
+          <div>
+            {wizTitle(en ? "What kind of workout?" : "Ne tür antrenman?", pref.length > 0 ? (en ? `Your goal: ${GOAL_INFO[goal].en.title}. Suggested ones come first.` : `Hedefin: ${GOAL_INFO[goal].tr.title}. Sana uygun olanlar önce gelir.`) : null)}
+            {bigBtn(bol === "all", () => { setBol("all"); setView("results"); }, <div style={{ fontFamily: WB_HEAD, fontSize: 20, textTransform: "uppercase" }}>{en ? "All types" : "Hepsi"}</div>)}
+            {bols.map(b => bigBtn(bol === b, () => { setBol(b); setView("results"); }, <div key={b} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%" }}>
+              <Photo name={IMG.bol[b]} radius={5} style={{ width: 56, height: 44, flexShrink: 0 }} />
+              <div style={{ fontFamily: WB_HEAD, fontSize: 19, textTransform: "uppercase", flex: 1 }}>{bolLabel(b)}</div>
+              {pref.includes(b) && <span style={{ fontFamily: WB_MONO, fontSize: 9.5, background: WB.hi, border: `1.5px solid ${WB.ink}`, padding: "1px 5px" }}>{en ? "FOR YOU" : "SANA UYGUN"}</span>}
+            </div>))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
-      {label(en ? "1 · My equipment" : "1 · Elimdeki ekipman")}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 16 }}>
-        {EQUIPMENT.filter(e => e.id !== "none" && e.id !== "dips" && e.id !== "rowing").map(e => {
-          const on = equipment.includes(e.id);
-          return <button key={e.id} onClick={() => toggleEquip(e.id)} style={chip(on)}><span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Photo name={"ek-" + EQ_IMG[e.id]} radius={4} style={{ width: 22, height: 22 }} fallback={<span>{e.icon}</span>} />{en ? e.en : e.tr}{on ? " ✓" : ""}</span></button>;
-        })}
-      </div>
-      {label(en ? "2 · Level" : "2 · Seviye")}
-      <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-        {RP_LEVELS.map(l => <button key={l.id} onClick={() => setLvlIdx(l.idx)} style={{ ...chip(lvlIdx === l.idx), flex: 1 }}>{en ? l.en : l.tr}</button>)}
-      </div>
-      <button onClick={toggleNoJump} style={{ ...chip(noJump), width: "100%", textAlign: "left", marginBottom: 16 }}>{noJump ? "☑" : "☐"} {en ? "No-jump mode (easier on joints)" : "Sıçramasız mod (eklem dostu)"}</button>
-
-      {label(en ? "3 · Pick a program" : "3 · Program seç")}
-      {pref.length > 0 && <div style={{ fontSize: 12, color: WB.mute, margin: "-2px 0 8px" }}>{en ? `Your goal: ${GOAL_INFO[goal].en.title}. Recommended ones are listed first.` : `Hedefin: ${GOAL_INFO[goal].tr.title}. Sana uygun olanlar önce.`}</div>}
-      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-        {[["all", en ? "All" : "Hepsi"], [15, "15 " + min], [30, "30 " + min], [45, "45 " + min]].map(([v, l]) => <button key={String(v)} onClick={() => setDur(v)} style={{ ...chip(dur === v), flex: 1 }}>{l}</button>)}
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
-        <button onClick={() => setBol("all")} style={chip(bol === "all")}>{en ? "All types" : "Tüm türler"}</button>
-        {bols.map(b => <button key={b} onClick={() => setBol(b)} style={chip(bol === b)}>{bolLabel(b)}</button>)}
-      </div>
+  if (view === "results") {
+    return wrap(
+      <div>
+        {backBtn(() => setView("list"))}
+        {head(en ? "Your programs" : "Programların")}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14, alignItems: "center" }}>
+          {[lvlTxt, durTxt, bolTxt].map((c, i) => <span key={i} style={{ ...chip(false), padding: "5px 9px", fontSize: 11.5 }}>{c}</span>)}
+          <button onClick={() => { setWizStep(0); setView("wiz"); }} style={{ ...chip(true), padding: "5px 10px", fontSize: 11.5 }}>{en ? "Change" : "Değiştir"}</button>
+        </div>
       {list.length === 0 && <div style={{ color: WB.mute, fontSize: 13, padding: 14, textAlign: "center" }}>{en ? "No program for this filter. Add equipment or change the filter." : "Bu seçime uygun program yok. Ekipman ekle ya da filtreyi değiştir."}</div>}
       {list.map(p => (
         <button key={p.id} onClick={() => setSel({ p })} style={{ ...wbBox({ width: "100%", textAlign: "left", padding: 0, marginBottom: 10, display: "flex", overflow: "hidden", cursor: "pointer", boxShadow: `3px 3px 0 ${WB.ink}` }), fontFamily: "inherit", color: WB.ink }}>
@@ -6729,7 +6769,28 @@ function ReadyPrograms({ lang, equipment, toggleEquip, roundSec, restSec, coachO
           <Photo name={IMG.bol[p.b]} style={{ width: 78, height: "100%", minHeight: 64, flexShrink: 0, borderLeft: `2px solid ${WB.ink}` }} />
         </button>
       ))}
-      {hidden > 0 && <div style={{ color: WB.mute, fontSize: 12, textAlign: "center", marginTop: 8 }}>{en ? `${hidden} more programs need other equipment.` : `${hidden} program daha başka ekipman gerektiriyor.`}</div>}
+        {hidden > 0 && <div style={{ color: WB.mute, fontSize: 12, textAlign: "center", marginTop: 8 }}>{en ? `${hidden} more programs need other equipment.` : `${hidden} program daha başka ekipman gerektiriyor.`}</div>}
+      </div>
+    );
+  }
+
+  return wrap(
+    <div>
+      {head(en ? "Ready Programs" : "Hazır Programlar")}
+      {daily && (
+        <button onClick={() => setSel({ p: daily })} style={{ ...wbBox({ background: WB.hi, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 12 }), fontFamily: "inherit", color: WB.ink }}>
+          <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5 }}>{en ? "WORKOUT OF THE DAY" : "GÜNÜN PROGRAMI"}</div>
+          <div style={{ fontFamily: WB_HEAD, fontSize: 26, textTransform: "uppercase", lineHeight: 1.05, margin: "4px 0" }}>{en ? daily.en : daily.n}</div>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>{daily.d} {min} · {bolLabel(daily.b)} · {lvlTxt}</div>
+        </button>
+      )}
+      <button onClick={() => setView("plan")} style={{ ...wbBox({ background: WB.ink, padding: 14, width: "100%", textAlign: "left", cursor: "pointer", marginBottom: 12, boxShadow: `4px 4px 0 ${WB.red}` }), fontFamily: "inherit", color: "#fff" }}>
+        <div style={{ fontFamily: WB_MONO, fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, color: WB.hi }}>{en ? "BEGINNER PLAN" : "YENİ BAŞLAYANLAR İÇİN"}</div>
+        <div style={{ fontFamily: WB_HEAD, fontSize: 24, textTransform: "uppercase", margin: "4px 0" }}>{en ? "Start from zero: 4 weeks" : "Sıfırdan başla: 4 hafta"}</div>
+        <div style={{ fontSize: 12, opacity: 0.85 }}>{doneCount}/28 {en ? "done" : "tamamlandı"}</div>
+      </button>
+      <div style={{ marginTop: 18 }}>{redBtn(() => { setWizStep(0); setView("wiz"); }, (en ? "Find my program" : "Program bul") + " ›")}</div>
+      <button onClick={() => { setDur("all"); setBol("all"); setView("results"); }} style={{ ...chip(false), width: "100%", marginTop: 12, padding: "12px" }}>{en ? "Show all programs" : "Hepsini listele"}</button>
     </div>
   );
 }
@@ -6821,7 +6882,7 @@ function AppInner() {
     { id: "home", icon: "🏠", label: lang === "en" ? "Home" : "Ana", title: lang === "en" ? "Home" : "Ana Ekran" },
     { id: "progress", icon: "📊", label: lang === "en" ? "Analysis" : "Analiz", title: lang === "en" ? "Personal Analysis" : "Kişisel Analiz" },
     { id: "train", icon: "🥊", label: lang === "en" ? "Train" : "Antrenman", title: lang === "en" ? "Training Time" : "Antrenman Vakti" },
-    { id: "programs", icon: "📋", label: lang === "en" ? "Programs" : "Program", title: lang === "en" ? "Programs" : "Programlar" },
+    { id: "programs", icon: "📋", label: lang === "en" ? "Ready" : "Hazır", title: lang === "en" ? "Ready Programs" : "Hazır Programlar" },
     { id: "techniques", icon: "📚", label: lang === "en" ? "Moves" : "Teknik", title: lang === "en" ? "Techniques & Moves" : "Teknik ve Hareketler" },
     { id: "more", icon: "⚙️", label: lang === "en" ? "Settings" : "Ayarlar", title: lang === "en" ? "Settings" : "Ayarlar" },
   ];
@@ -6836,6 +6897,8 @@ function AppInner() {
   useEffect(() => { if (tab === "home" && !favProgram) setFavs(loadFavorites()); }, [tab, favProgram]);
   // Sekme veya antrenman alt-ekranı değişince sayfayı en üste sarla — kullanıcı her zaman ekranın başından görsün
   useEffect(() => { window.scrollTo(0, 0); }, [tab, trainSub, autoLevel]);
+  // Hızlı akıştan çıkınca bayrakları sıfırla; yoksa "Kendin Kur"da geçiş şeridi gizli kalıp Otomatik'e dönülemiyordu
+  useEffect(() => { if (tab !== "train" || trainSub !== "auto") { setAutoFlowActive(false); setQuickAutoGen(false); setAutoInitMin(null); } }, [tab, trainSub]);
   // Hatırlatıcı: uygulama açıldığında ve öne geldiğinde (arka plandan dönünce) kontrol et
   useEffect(() => {
     maybeFireReminderNotification(lang);
@@ -7063,7 +7126,7 @@ function AppInner() {
           <div>
             {!autoFlowActive && (
               <>
-                <HeroBanner img={BANNER_TRAIN} color="#f97316" />
+                {!(trainSub === "auto" && autoLevel) && <HeroBanner img={BANNER_TRAIN} color="#f97316" />}
                 <div style={{ display: "flex", gap: 6, background: CARD, borderRadius: 12, padding: 4, marginBottom: 18 }}>
                   {[{ id: "auto", icon: "⚡", label: lang === "en" ? "Auto" : "Otomatik" }, { id: "build", icon: "🥊", label: lang === "en" ? "Build" : "Kendin Kur" }, { id: "run", icon: "⏱️", label: lang === "en" ? "Timer" : "Timer" }].map(sg => (
                     <button key={sg.id} onClick={() => setTrainSub(sg.id)} style={{ flex: 1, background: trainSub === sg.id ? RED : "transparent", color: trainSub === sg.id ? "#fff" : "#888", border: "none", borderRadius: 9, padding: "10px 4px", fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}>{sg.icon} {sg.label}</button>
